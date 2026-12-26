@@ -194,20 +194,21 @@ class PDFOCRApp:
         return base / "PDF_OCR" / "tessdata"
 
     @staticmethod
-    def _tessdata_parent_directory(tessdata_dir):
-        # Tesseract expects the directory containing "tessdata", not the tessdata
-        # folder itself, for both --tessdata-dir and TESSDATA_PREFIX.
-        return Path(tessdata_dir).resolve().parent
+    def _tessdata_directory(tessdata_dir):
+        # Return the exact folder that contains *.traineddata files.
+        # Passing its parent makes Tesseract search one level too high on
+        # installations where --tessdata-dir is interpreted as the data folder.
+        return Path(tessdata_dir).resolve()
 
     @classmethod
     def _tessdata_config(cls, tessdata_dir):
-        normalized = str(cls._tessdata_parent_directory(tessdata_dir)).replace("\\", "/")
+        normalized = str(cls._tessdata_directory(tessdata_dir)).replace("\\", "/")
         return f'--tessdata-dir "{normalized}"'
 
     @classmethod
     def _tessdata_environment(cls, tessdata_dir):
         environment = os.environ.copy()
-        environment["TESSDATA_PREFIX"] = str(cls._tessdata_parent_directory(tessdata_dir))
+        environment["TESSDATA_PREFIX"] = str(cls._tessdata_directory(tessdata_dir))
         return environment
 
     @staticmethod
@@ -217,7 +218,7 @@ class PDFOCRApp:
             tesseract_exe,
             "--list-langs",
             "--tessdata-dir",
-            str(PDFOCRApp._tessdata_parent_directory(tessdata_dir)),
+            str(PDFOCRApp._tessdata_directory(tessdata_dir)),
         ]
         result = subprocess.run(
             command,
@@ -318,9 +319,9 @@ class PDFOCRApp:
                     f"Language model ready: {language} ({target.stat().st_size // 1_000_000} MB)"
                 ))
 
-            # The environment variable must point to the parent of the tessdata folder.
+            # Point Tesseract directly to the folder containing the .traineddata files.
             os.environ["TESSDATA_PREFIX"] = str(
-                self._tessdata_parent_directory(tessdata_dir)
+                self._tessdata_directory(tessdata_dir)
             )
             available, return_code, diagnostics = self._list_tesseract_languages(
                 tesseract_exe, tessdata_dir
@@ -622,9 +623,9 @@ class PDFOCRApp:
             do_deskew = self.deskew.get()
             dpi = int(self.dpi.get())
             tessdata_dir = self._ensure_language_data(tess)
-            # Configure the documented parent-of-tessdata path for every Tesseract
-            # process launched by pytesseract. The explicit flag uses the same parent.
-            os.environ["TESSDATA_PREFIX"] = str(self._tessdata_parent_directory(tessdata_dir))
+            # Configure the exact folder containing the .traineddata files for every
+            # Tesseract process launched by pytesseract.
+            os.environ["TESSDATA_PREFIX"] = str(self._tessdata_directory(tessdata_dir))
             base_config = (
                 f'{self._tessdata_config(tessdata_dir)} '
                 '--oem 1 --psm 3 -c preserve_interword_spaces=1'
