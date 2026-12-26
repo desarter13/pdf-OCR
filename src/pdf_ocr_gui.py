@@ -229,11 +229,16 @@ class PDFOCRApp:
             env=PDFOCRApp._tessdata_environment(tessdata_dir),
         )
         output = (result.stdout or "") + "\n" + (result.stderr or "")
-        available = {
-            line.strip()
-            for line in output.splitlines()
-            if re.fullmatch(r"[a-z0-9_]+", line.strip())
-        }
+        available = set()
+        for raw_line in output.splitlines():
+            # On Windows Tesseract may print relative paths such as
+            # "tessdata\\eng" instead of the plain language code "eng".
+            # Normalize separators and compare only the final filename.
+            language = raw_line.strip().replace("\\", "/").rsplit("/", 1)[-1]
+            if language.lower().endswith(".traineddata"):
+                language = language[:-len(".traineddata")]
+            if re.fullmatch(r"[a-z0-9_]+", language):
+                available.add(language)
         return available, result.returncode, output
 
     @staticmethod
