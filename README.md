@@ -32,6 +32,8 @@ Python is bundled into the PDF OCR executable by PyInstaller. Tesseract language
 - Russian, English, or Russian + English OCR.
 - Export to TXT, Markdown, and DOCX.
 - Adjustable scan resolution (DPI).
+- Separate Book and Document OCR profiles.
+- Book profile: automatic page layout detection, paragraph reconstruction, contrast enhancement, denoising, sharpening, and optional automatic deskewing.
 - Progress bar, activity log, and stop control.
 - Install Python packages from the application when running from source.
 - Opens the Windows Tesseract installer page.
@@ -71,6 +73,8 @@ git push origin v1.0.0
 ## Notes
 
 - OCR quality depends on scan quality, page orientation, DPI, and installed Tesseract language data.
+- For book scans, start with the Book profile at 400 DPI. If pages are clean and text is large, 300 DPI may be sufficient.
+- The Book profile improves contrast, reduces small specks, sharpens text, and estimates small page rotations. Preprocessing can be disabled if it makes a particular scan worse.
 - Higher DPI may improve recognition but requires more memory and processing time.
 - The app extracts text; it does not reproduce the original PDF layout.
 - DOCX export uses `python-docx`, included in `requirements.txt`.
