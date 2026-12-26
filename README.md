@@ -23,14 +23,15 @@ Tesseract OCR is the recognition engine and is installed separately from the app
 3. Download and run the Windows installer from the linked [UB Mannheim Tesseract page](https://github.com/UB-Mannheim/tesseract/wiki).
 4. Return to PDF OCR and click **Check components**.
 
-The first time you start OCR, the application automatically downloads the required language models (Russian, English, Modern Greek, Ancient Greek, Hebrew, and orientation detection) into your Windows user profile. An internet connection is required for this first download. Python is bundled into the PDF OCR executable by PyInstaller; Tesseract itself remains a separate installation.
+The first time you start OCR, the application automatically downloads the required language models (Russian, English, Modern Greek, Ancient Greek, Hebrew, and orientation detection) into your Windows user profile. It then asks Tesseract to verify that all models can actually be loaded. If cached model files are damaged or unreadable, they are deleted and downloaded again. An internet connection is required for this first download. Python is bundled into the PDF OCR executable by PyInstaller; Tesseract itself remains a separate installation.
 
 ## Features
 
 - Simple graphical interface (Tkinter).
 - Automatic recognition of Russian, English, Modern Greek, Ancient Greek, and Hebrew, including mixed-language pages.
 - Automatic dominant-script detection and page orientation correction.
-- Language models are downloaded once from the official Tesseract tessdata_best repository and cached locally.
+- Language models are downloaded from the official Tesseract tessdata_best repository, checked by the installed Tesseract engine, and repaired automatically if a cached model is unreadable.
+- Opens the resulting TXT, Markdown, or DOCX file automatically when OCR finishes.
 - Export to TXT, Markdown, and DOCX; Hebrew-dominant DOCX paragraphs are formatted right-to-left.
 - Adjustable scan resolution (DPI), contrast enhancement, denoising, sharpening, and automatic deskewing.
 - Progress bar, activity log, and stop control.
