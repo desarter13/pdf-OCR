@@ -22,7 +22,7 @@ except ImportError:
 APP_NAME = "PDF OCR"
 TESSERACT_DOWNLOAD = "https://github.com/UB-Mannheim/tesseract/wiki"
 DEFAULT_TESSERACT = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-OCR_LANGUAGES = ("rus", "eng", "ell", "grc", "heb")
+OCR_LANGUAGES = ("rus", "eng", "grc", "ell", "heb")
 LANGUAGE_DATA_FILES = (*OCR_LANGUAGES, "osd")
 LANGUAGE_DATA_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/{}.traineddata"
 
@@ -222,10 +222,10 @@ class PDFOCRApp:
     def _language_order_for_script(script):
         """Prioritize the dominant script while keeping every supported model available."""
         priorities = {
-            "Cyrillic": ("rus", "eng", "ell", "grc", "heb"),
-            "Latin": ("eng", "rus", "ell", "grc", "heb"),
-            "Greek": ("ell", "grc", "rus", "eng", "heb"),
-            "Hebrew": ("heb", "rus", "eng", "ell", "grc"),
+            "Cyrillic": ("rus", "eng", "grc", "ell", "heb"),
+            "Latin": ("eng", "rus", "grc", "ell", "heb"),
+            "Greek": ("grc", "ell", "rus", "eng", "heb"),
+            "Hebrew": ("heb", "rus", "eng", "grc", "ell"),
         }
         return "+".join(priorities.get(script, OCR_LANGUAGES))
 
