@@ -7,6 +7,8 @@ import threading
 import webbrowser
 from pathlib import Path
 import math
+import re
+import urllib.request
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -20,6 +22,9 @@ except ImportError:
 APP_NAME = "PDF OCR"
 TESSERACT_DOWNLOAD = "https://github.com/UB-Mannheim/tesseract/wiki"
 DEFAULT_TESSERACT = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+OCR_LANGUAGES = ("rus", "eng", "ell", "grc", "heb")
+LANGUAGE_DATA_FILES = (*OCR_LANGUAGES, "osd")
+LANGUAGE_DATA_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/{}.traineddata"
 
 
 def find_tesseract():
@@ -43,9 +48,7 @@ class PDFOCRApp:
         self.pdf_path = tk.StringVar()
         self.output_path = tk.StringVar()
         self.output_format = tk.StringVar(value="txt")
-        self.language = tk.StringVar(value="rus+eng")
         self.dpi = tk.IntVar(value=400)
-        self.mode = tk.StringVar(value="book")
         self.preprocess = tk.BooleanVar(value=True)
         self.deskew = tk.BooleanVar(value=True)
         self.status = tk.StringVar(value="Ready")
@@ -79,25 +82,23 @@ class PDFOCRApp:
         for label, value in (("TXT", "txt"), ("Markdown", "md"), ("DOCX", "docx")):
             ttk.Radiobutton(options, text=label, variable=self.output_format, value=value,
                             command=self._update_output_extension).pack(side="left", padx=7)
-        ttk.Label(options, text="Language:").pack(side="left", padx=(22, 4))
-        ttk.Combobox(options, textvariable=self.language, state="readonly", width=12,
-                     values=("rus", "eng", "rus+eng")).pack(side="left")
-        ttk.Label(options, text="DPI:").pack(side="left", padx=(18, 4))
+        ttk.Label(options, text="DPI:").pack(side="left", padx=(22, 4))
         ttk.Spinbox(options, from_=150, to=600, increment=50, textvariable=self.dpi,
                     width=6).pack(side="left")
 
-        quality = ttk.LabelFrame(main, text="3. Recognition settings", padding=10)
+        quality = ttk.LabelFrame(main, text="3. Recognition", padding=10)
         quality.pack(fill="x", pady=5)
         quality_row = ttk.Frame(quality)
         quality_row.pack(fill="x")
-        ttk.Label(quality_row, text="Profile:").pack(side="left")
-        ttk.Combobox(quality_row, textvariable=self.mode, state="readonly", width=16,
-                     values=("book", "document")).pack(side="left", padx=(6, 16))
         ttk.Checkbutton(quality_row, text="Improve scan (contrast / noise / sharpness)",
                         variable=self.preprocess).pack(side="left")
-        ttk.Checkbutton(quality_row, text="Auto-straighten", variable=self.deskew).pack(side="left", padx=12)
-        ttk.Label(quality, text="Book: paragraphs and page layout detection; Document: general-purpose OCR.",
-                  foreground="#666").pack(anchor="w", pady=(6, 0))
+        ttk.Checkbutton(quality_row, text="Auto-straighten and detect page orientation",
+                        variable=self.deskew).pack(side="left", padx=12)
+        ttk.Label(
+            quality,
+            text="Languages are detected automatically: Russian, English, Modern and Ancient Greek, and Hebrew.",
+            foreground="#666"
+        ).pack(anchor="w", pady=(6, 0))
 
         setup = ttk.LabelFrame(main, text="4. Setup", padding=10)
         setup.pack(fill="x", pady=5)
@@ -151,6 +152,105 @@ class PDFOCRApp:
         if current:
             self.output_path.set(str(Path(current).with_suffix("." + self.output_format.get())))
 
+    @staticmethod
+    def _language_data_directory():
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        base = Path(local_app_data) if local_app_data else Path.home() / ".local" / "share"
+        return base / "PDF_OCR" / "tessdata"
+
+    def _ensure_language_data(self):
+        """Download the OCR models once, into an app-owned directory."""
+        tessdata_dir = self._language_data_directory()
+        tessdata_dir.mkdir(parents=True, exist_ok=True)
+
+        for language in LANGUAGE_DATA_FILES:
+            if self.stop_event.is_set():
+                raise RuntimeError("OCR was cancelled while preparing language models.")
+
+            target = tessdata_dir / f"{language}.traineddata"
+            if target.is_file() and target.stat().st_size > 100_000:
+                continue
+
+            self.events.put(("log", f"Downloading OCR language model: {language}…"))
+            temporary = target.with_suffix(".traineddata.download")
+            url = LANGUAGE_DATA_URL.format(language)
+            request = urllib.request.Request(
+                url, headers={"User-Agent": "PDF-OCR/1.2"}
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=120) as response:
+                    with open(temporary, "wb") as output:
+                        shutil.copyfileobj(response, output)
+                if not temporary.exists() or temporary.stat().st_size <= 100_000:
+                    raise RuntimeError(f"Downloaded language model {language} is incomplete.")
+                os.replace(temporary, target)
+                self.events.put(("log", f"Language model ready: {language}"))
+            except Exception:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise
+
+        return tessdata_dir
+
+    @staticmethod
+    def _auto_orient(image, tessdata_dir):
+        """Use Tesseract OSD to correct 90-degree page rotations and detect its main script."""
+        import pytesseract
+
+        config = f'--tessdata-dir "{tessdata_dir}"'
+        try:
+            result = pytesseract.image_to_osd(image, config=config)
+            rotate_match = re.search(r"Rotate:\s*(\d+)", result)
+            confidence_match = re.search(r"Orientation confidence:\s*([0-9.]+)", result)
+            script_match = re.search(r"Script:\s*(.+)", result)
+            rotate = int(rotate_match.group(1)) if rotate_match else 0
+            confidence = float(confidence_match.group(1)) if confidence_match else 0.0
+            script = script_match.group(1).strip() if script_match else "unknown"
+            if rotate and confidence >= 10:
+                from PIL import Image
+                image = image.rotate(
+                    -rotate, expand=True, resample=Image.Resampling.BICUBIC, fillcolor="white"
+                )
+            return image, script
+        except Exception:
+            # OSD may fail on sparse pages or pages with very little text.
+            return image, "unknown"
+
+    @staticmethod
+    def _language_order_for_script(script):
+        """Prioritize the dominant script while keeping every supported model available."""
+        priorities = {
+            "Cyrillic": ("rus", "eng", "ell", "grc", "heb"),
+            "Latin": ("eng", "rus", "ell", "grc", "heb"),
+            "Greek": ("ell", "grc", "rus", "eng", "heb"),
+            "Hebrew": ("heb", "rus", "eng", "ell", "grc"),
+        }
+        return "+".join(priorities.get(script, OCR_LANGUAGES))
+
+    @staticmethod
+    def _contains_mostly_hebrew(text):
+        hebrew = sum(1 for char in text if "\u0590" <= char <= "\u05ff")
+        other_letters = sum(1 for char in text if char.isalpha() and not ("\u0590" <= char <= "\u05ff"))
+        return hebrew > 0 and hebrew >= other_letters
+
+    @staticmethod
+    def _set_paragraph_rtl(paragraph):
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+
+        paragraph_properties = paragraph._p.get_or_add_pPr()
+        bidi = OxmlElement("w:bidi")
+        bidi.set(qn("w:val"), "1")
+        paragraph_properties.append(bidi)
+
+        for run in paragraph.runs:
+            run_properties = run._r.get_or_add_rPr()
+            rtl = OxmlElement("w:rtl")
+            rtl.set(qn("w:val"), "1")
+            run_properties.append(rtl)
+
     def _check_dependencies(self):
         missing = []
         for module, package in (("fitz", "PyMuPDF"), ("pytesseract", "pytesseract"),
@@ -197,7 +297,7 @@ class PDFOCRApp:
         if messagebox.askyesno(
             "Install Tesseract",
             "Tesseract OCR is a separate application.\n"
-            "Open the Windows installer page? After installation, select Russian and/or English language data."
+            "Open the Windows installer page? The application will download its Russian, English, Greek, Hebrew, and orientation models automatically when OCR starts."
         ):
             webbrowser.open(TESSERACT_DOWNLOAD)
 
@@ -310,7 +410,7 @@ class PDFOCRApp:
             paragraph_lines.append(" ".join(line_words))
         if paragraph_lines:
             paragraphs.append(" ".join(paragraph_lines))
-        return "\\n\\n".join(paragraphs)
+        return "\n\n".join(paragraphs)
 
     def _ocr_worker(self):
         doc = None
@@ -324,15 +424,11 @@ class PDFOCRApp:
             doc = fitz.open(self.pdf_path.get())
             total = len(doc)
             pages = []
-            selected_mode = self.mode.get()
             do_preprocess = self.preprocess.get()
             do_deskew = self.deskew.get()
-            language = self.language.get()
             dpi = int(self.dpi.get())
-            # Automatic page segmentation works well for book pages; PSM 6 is useful
-            # when a document page consists mostly of one uniform text block.
-            psm = "3" if selected_mode == "book" else "6"
-            config = f"--oem 1 --psm {psm} -c preserve_interword_spaces=1"
+            tessdata_dir = self._ensure_language_data()
+            base_config = f'--tessdata-dir "{tessdata_dir}" --oem 1 --psm 3 -c preserve_interword_spaces=1'
 
             for index, page in enumerate(doc):
                 if self.stop_event.is_set():
@@ -342,13 +438,19 @@ class PDFOCRApp:
                 if do_preprocess:
                     image = self._prepare_image(image, do_deskew=do_deskew)
 
+                image, detected_script = self._auto_orient(image, tessdata_dir)
+                language_order = self._language_order_for_script(detected_script)
                 data = pytesseract.image_to_data(
-                    image, lang=language, config=config, output_type=Output.DICT
+                    image, lang=language_order, config=base_config, output_type=Output.DICT
                 )
                 text = self._data_to_paragraphs(data)
                 pages.append(text.strip())
                 self.events.put(("progress", index + 1, total))
-                self.events.put(("log", f"Recognized page {index + 1} of {total} (PSM {psm})"))
+                self.events.put((
+                    "log",
+                    f"Recognized page {index + 1} of {total}; main script: {detected_script}; "
+                    f"models: {language_order}"
+                ))
             doc.close()
             doc = None
             if not pages:
@@ -368,9 +470,11 @@ class PDFOCRApp:
             document = Document()
             for number, text in enumerate(pages, 1):
                 document.add_heading(f"Page {number}", level=2)
-                for paragraph in text.splitlines():
-                    if paragraph.strip():
-                        document.add_paragraph(paragraph)
+                for paragraph_text in text.splitlines():
+                    if paragraph_text.strip():
+                        paragraph = document.add_paragraph(paragraph_text)
+                        if PDFOCRApp._contains_mostly_hebrew(paragraph_text):
+                            PDFOCRApp._set_paragraph_rtl(paragraph)
             document.save(path)
         elif fmt == "md":
             with open(path, "w", encoding="utf-8") as file:
