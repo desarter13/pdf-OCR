@@ -187,12 +187,7 @@ class PDFOCRApp:
             for line in output.splitlines()
             if re.fullmatch(r"[a-z0-9_]+", line.strip())
         }
-        if result.returncode != 0:
-            raise RuntimeError(
-                "Tesseract could not read its language data folder. "
-                f"Command output: {output[-1500:]}"
-            )
-        return available
+        return available, result.returncode, output
 
     @staticmethod
     def _download_language_model(language, target):
@@ -271,18 +266,23 @@ class PDFOCRApp:
                     f"Language model ready: {language} ({target.stat().st_size // 1_000_000} MB)"
                 ))
 
-            available = self._list_tesseract_languages(tesseract_exe, tessdata_dir)
+            available, return_code, diagnostics = self._list_tesseract_languages(
+                tesseract_exe, tessdata_dir
+            )
             missing = sorted(required - available)
-            if not missing:
+            if not missing and return_code == 0:
                 self.events.put(("log", "Tesseract verified all language models successfully."))
                 return tessdata_dir
 
             if attempt == 1:
+                missing_text = ", ".join(missing) if missing else "none listed"
                 raise RuntimeError(
-                    "Tesseract still cannot load these language models: "
-                    + ", ".join(missing)
-                    + ". Update or reinstall Tesseract 5, then try again. "
-                    + f"Language data folder: {tessdata_dir}"
+                    "Tesseract could not verify its language models "
+                    f"(missing: {missing_text}; exit code: {return_code}). "
+                    "The cached models were downloaded again but are still unreadable. "
+                    "Update or reinstall Tesseract 5, then try again. "
+                    f"Language data folder: {tessdata_dir}. "
+                    f"Tesseract output: {diagnostics[-1200:]}"
                 )
 
             self.events.put((
