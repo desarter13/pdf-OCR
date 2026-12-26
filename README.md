@@ -21,19 +21,18 @@ Tesseract OCR is the recognition engine and is installed separately from the app
 1. Open the app.
 2. Click **Install / find Tesseract**.
 3. Download and run the Windows installer from the linked [UB Mannheim Tesseract page](https://github.com/UB-Mannheim/tesseract/wiki).
-4. During installation, include the Russian and/or English language data you need.
-5. Return to PDF OCR and click **Check components**.
+4. Return to PDF OCR and click **Check components**.
 
-Python is bundled into the PDF OCR executable by PyInstaller. Tesseract language data is not bundled.
+The first time you start OCR, the application automatically downloads the required language models (Russian, English, Modern Greek, Ancient Greek, Hebrew, and orientation detection) into your Windows user profile. An internet connection is required for this first download. Python is bundled into the PDF OCR executable by PyInstaller; Tesseract itself remains a separate installation.
 
 ## Features
 
 - Simple graphical interface (Tkinter).
-- Russian, English, or Russian + English OCR.
-- Export to TXT, Markdown, and DOCX.
-- Adjustable scan resolution (DPI).
-- Separate Book and Document OCR profiles.
-- Book profile: automatic page layout detection, paragraph reconstruction, contrast enhancement, denoising, sharpening, and optional automatic deskewing.
+- Automatic recognition of Russian, English, Modern Greek, Ancient Greek, and Hebrew, including mixed-language pages.
+- Automatic dominant-script detection and page orientation correction.
+- Language models are downloaded once from the official Tesseract tessdata_best repository and cached locally.
+- Export to TXT, Markdown, and DOCX; Hebrew-dominant DOCX paragraphs are formatted right-to-left.
+- Adjustable scan resolution (DPI), contrast enhancement, denoising, sharpening, and automatic deskewing.
 - Progress bar, activity log, and stop control.
 - Install Python packages from the application when running from source.
 - Opens the Windows Tesseract installer page.
@@ -73,8 +72,9 @@ git push origin v1.0.0
 ## Notes
 
 - OCR quality depends on scan quality, page orientation, DPI, and installed Tesseract language data.
-- For book scans, start with the Book profile at 400 DPI. If pages are clean and text is large, 300 DPI may be sufficient.
-- The Book profile improves contrast, reduces small specks, sharpens text, and estimates small page rotations. Preprocessing can be disabled if it makes a particular scan worse.
+- For ordinary book scans, start at 400 DPI. If pages are clean and text is large, 300 DPI may be sufficient.
+- Preprocessing improves contrast, reduces small specks, sharpens text, and estimates small page rotations. It can be disabled if it makes a particular scan worse.
+- Automatic script detection identifies the dominant script on each page. The OCR pass keeps all supported language models available so shorter Greek or Hebrew passages can still be recognized on pages dominated by Russian or English.
 - Higher DPI may improve recognition but requires more memory and processing time.
 - The app extracts text; it does not reproduce the original PDF layout.
 - DOCX export uses `python-docx`, included in `requirements.txt`.
