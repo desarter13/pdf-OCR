@@ -23,13 +23,16 @@ Tesseract OCR is the recognition engine and is installed separately from the app
 3. Download and run the Windows installer from the linked [UB Mannheim Tesseract page](https://github.com/UB-Mannheim/tesseract/wiki).
 4. Return to PDF OCR and click **Check components**.
 
-The first time you start OCR, the application automatically downloads the required language models (Russian, English, Modern Greek, Ancient Greek, Hebrew, and orientation detection) into your Windows user profile. It then asks Tesseract to verify that all models can actually be loaded. If cached model files are damaged or unreadable, they are deleted and downloaded again. An internet connection is required for this first download. Python is bundled into the PDF OCR executable by PyInstaller; Tesseract itself remains a separate installation.
+Install Tesseract OCR 4 or newer. The application checks the version and prefers the newest supported Windows installation if more than one copy is present.
+
+The first time you start OCR, the application automatically downloads the required language models (Russian, English, Modern Greek, Ancient Greek, Hebrew, and orientation detection) into `%LOCALAPPDATA%\\PDF_OCR\\tessdata`. It configures `TESSDATA_PREFIX` to the parent folder (as required by Tesseract), verifies the models by running an actual OCR self-test with all languages, and replaces cached files if the test fails. An internet connection is required for the first download. Python is bundled into the PDF OCR executable by PyInstaller; Tesseract itself remains a separate installation.
 
 ## Features
 
 - Simple graphical interface (Tkinter).
 - Automatic recognition of Russian, English, Modern Greek, Ancient Greek, and Hebrew, including mixed-language pages.
 - Automatic dominant-script detection and page orientation correction.
+- Selects a compatible Tesseract 4+ executable and verifies language-model loading with a real OCR self-test before processing a PDF.
 - Language models are downloaded from the official Tesseract tessdata_best repository, checked by the installed Tesseract engine, and repaired automatically if a cached model is unreadable.
 - Opens the resulting TXT, Markdown, or DOCX file automatically when OCR finishes.
 - Export to TXT, Markdown, and DOCX; Hebrew-dominant DOCX paragraphs are formatted right-to-left.
@@ -76,6 +79,7 @@ git push origin v1.0.0
 - For ordinary book scans, start at 400 DPI. If pages are clean and text is large, 300 DPI may be sufficient.
 - Preprocessing improves contrast, reduces small specks, sharpens text, and estimates small page rotations. It can be disabled if it makes a particular scan worse.
 - Automatic script detection identifies the dominant script on each page. The OCR pass keeps all supported language models available so shorter Greek or Hebrew passages can still be recognized on pages dominated by Russian or English.
+- Tesseract's data directory must be configured as the parent of the `tessdata` folder. The app applies this setting per process instead of relying on a machine-wide environment variable.
 - Higher DPI may improve recognition but requires more memory and processing time.
 - The app extracts text; it does not reproduce the original PDF layout.
 - DOCX export uses `python-docx`, included in `requirements.txt`.
