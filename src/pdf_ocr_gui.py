@@ -205,9 +205,15 @@ class PDFOCRApp:
             rotate_match = re.search(r"Rotate:\s*(\d+)", result)
             confidence_match = re.search(r"Orientation confidence:\s*([0-9.]+)", result)
             script_match = re.search(r"Script:\s*(.+)", result)
+            script_confidence_match = re.search(r"Script confidence:\s*([0-9.]+)", result)
             rotate = int(rotate_match.group(1)) if rotate_match else 0
             confidence = float(confidence_match.group(1)) if confidence_match else 0.0
+            script_confidence = (
+                float(script_confidence_match.group(1)) if script_confidence_match else 0.0
+            )
             script = script_match.group(1).strip() if script_match else "unknown"
+            if script_confidence < 3.0:
+                script = "unknown"
             if apply_rotation and rotate and confidence >= 10:
                 from PIL import Image
                 image = image.rotate(
