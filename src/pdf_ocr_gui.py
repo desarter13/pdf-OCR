@@ -248,6 +248,7 @@ class PDFOCRApp:
             preview.thumbnail((1100, 1100))
             best_angle = 0.0
             best_score = -1.0
+            zero_score = None
             for angle_step in range(-16, 17):
                 angle = angle_step * 0.25
                 rotated = preview.rotate(angle, resample=Image.Resampling.BICUBIC, fillcolor=255)
@@ -255,9 +256,12 @@ class PDFOCRApp:
                 # A horizontal projection is strongest when text baselines are level.
                 row_sums = (255 - np.asarray(sample, dtype=np.uint8)).sum(axis=1)
                 score = float(row_sums.var())
+                if angle_step == 0:
+                    zero_score = score
                 if score > best_score:
                     best_score, best_angle = score, angle
-            if abs(best_angle) >= 0.25:
+            # Avoid rotating pages that are already level or whose estimate is uncertain.
+            if abs(best_angle) >= 0.25 and zero_score and best_score > zero_score * 1.02:
                 gray = gray.rotate(best_angle, resample=Image.Resampling.BICUBIC, expand=False, fillcolor=255)
         return gray
 
