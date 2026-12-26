@@ -195,8 +195,8 @@ class PDFOCRApp:
         return tessdata_dir
 
     @staticmethod
-    def _auto_orient(image, tessdata_dir):
-        """Use Tesseract OSD to correct 90-degree page rotations and detect its main script."""
+    def _auto_orient(image, tessdata_dir, apply_rotation=True):
+        """Use Tesseract OSD to detect the main script and optionally correct page rotation."""
         import pytesseract
 
         config = f'--tessdata-dir "{tessdata_dir}"'
@@ -208,7 +208,7 @@ class PDFOCRApp:
             rotate = int(rotate_match.group(1)) if rotate_match else 0
             confidence = float(confidence_match.group(1)) if confidence_match else 0.0
             script = script_match.group(1).strip() if script_match else "unknown"
-            if rotate and confidence >= 10:
+            if apply_rotation and rotate and confidence >= 10:
                 from PIL import Image
                 image = image.rotate(
                     -rotate, expand=True, resample=Image.Resampling.BICUBIC, fillcolor="white"
@@ -438,7 +438,9 @@ class PDFOCRApp:
                 if do_preprocess:
                     image = self._prepare_image(image, do_deskew=do_deskew)
 
-                image, detected_script = self._auto_orient(image, tessdata_dir)
+                image, detected_script = self._auto_orient(
+                    image, tessdata_dir, apply_rotation=do_deskew
+                )
                 language_order = self._language_order_for_script(detected_script)
                 data = pytesseract.image_to_data(
                     image, lang=language_order, config=base_config, output_type=Output.DICT
