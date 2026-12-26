@@ -154,7 +154,8 @@ class PDFOCRApp:
     def _check_dependencies(self):
         missing = []
         for module, package in (("fitz", "PyMuPDF"), ("pytesseract", "pytesseract"),
-                                ("PIL", "Pillow"), ("docx", "python-docx")):
+                                ("PIL", "Pillow"), ("docx", "python-docx"),
+                                ("numpy", "NumPy")):
             try:
                 __import__(module)
             except ImportError:
@@ -233,6 +234,7 @@ class PDFOCRApp:
     @staticmethod
     def _prepare_image(image, do_deskew=True):
         """Improve a scanned page without forcing aggressive black-and-white thresholding."""
+        import numpy as np
         from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
         gray = ImageOps.grayscale(image)
@@ -249,16 +251,10 @@ class PDFOCRApp:
             for angle_step in range(-16, 17):
                 angle = angle_step * 0.25
                 rotated = preview.rotate(angle, resample=Image.Resampling.BICUBIC, fillcolor=255)
-                sample = rotated.point(lambda p: 255 if p < 170 else 0)
-                projection = sample.convert("L")
-                hist = projection.histogram()
-                # Row projection is approximated by summing each row's dark pixels.
-                pixels = projection.load()
-                row_sums = []
-                for y in range(projection.height):
-                    row_sums.append(sum(255 - pixels[x, y] for x in range(projection.width)))
-                mean = sum(row_sums) / max(1, len(row_sums))
-                score = sum((value - mean) ** 2 for value in row_sums) / max(1, len(row_sums))
+                sample = rotated.point(lambda p: 0 if p < 170 else 255)
+                # A horizontal projection is strongest when text baselines are level.
+                row_sums = (255 - np.asarray(sample, dtype=np.uint8)).sum(axis=1)
+                score = float(row_sums.var())
                 if score > best_score:
                     best_score, best_angle = score, angle
             if abs(best_angle) >= 0.25:
