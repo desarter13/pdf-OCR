@@ -25,7 +25,7 @@ Tesseract OCR is the recognition engine and is installed separately from the app
 
 Install Tesseract OCR 4 or newer. The application checks the version and prefers the newest supported Windows installation if more than one copy is present.
 
-The first time you start OCR, the application automatically downloads the required language models (Russian, English, Modern Greek, Ancient Greek, Hebrew, and orientation detection) into `%LOCALAPPDATA%\\PDF_OCR\\tessdata`. It configures `TESSDATA_PREFIX` to the parent folder (as required by Tesseract), verifies the models by running an actual OCR self-test with all languages, and replaces cached files if the test fails. An internet connection is required for the first download. Python is bundled into the PDF OCR executable by PyInstaller; Tesseract itself remains a separate installation.
+The first time you start OCR, the application automatically downloads the required language models (Russian, English, Modern Greek, Ancient Greek, Hebrew, and orientation detection) into `%LOCALAPPDATA%\\PDF_OCR\\tessdata`. It passes the exact `tessdata` directory containing the `.traineddata` files to Tesseract through `--tessdata-dir` and `TESSDATA_PREFIX`, verifies the models by running an actual OCR self-test with all languages, and replaces cached files if the test fails. An internet connection is required for the first download. Python is bundled into the PDF OCR executable by PyInstaller; Tesseract itself remains a separate installation.
 
 ## Features
 
@@ -79,7 +79,7 @@ git push origin v1.0.0
 - For ordinary book scans, start at 400 DPI. If pages are clean and text is large, 300 DPI may be sufficient.
 - Preprocessing improves contrast, reduces small specks, sharpens text, and estimates small page rotations. It can be disabled if it makes a particular scan worse.
 - Automatic script detection identifies the dominant script on each page. The OCR pass keeps all supported language models available so shorter Greek or Hebrew passages can still be recognized on pages dominated by Russian or English.
-- Tesseract's data directory must be configured as the parent of the `tessdata` folder. The app applies this setting per process instead of relying on a machine-wide environment variable.
+- The app passes the exact folder containing the `.traineddata` files to each Tesseract process. It does not rely on a machine-wide environment variable.
 - Higher DPI may improve recognition but requires more memory and processing time.
 - The app extracts text; it does not reproduce the original PDF layout.
 - DOCX export uses `python-docx`, included in `requirements.txt`.
