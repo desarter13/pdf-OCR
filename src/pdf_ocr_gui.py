@@ -313,28 +313,62 @@ class PDFOCRApp:
                     f"Language model ready: {language} ({target.stat().st_size // 1_000_000} MB)"
                 ))
 
+            # The environment variable must point to the parent of the tessdata folder.
+            os.environ["TESSDATA_PREFIX"] = str(
+                self._tessdata_parent_directory(tessdata_dir)
+            )
             available, return_code, diagnostics = self._list_tesseract_languages(
                 tesseract_exe, tessdata_dir
             )
             missing = sorted(required - available)
+            smoke_error = None
+
             if not missing and return_code == 0:
-                self.events.put(("log", "Tesseract verified all language models successfully."))
-                return tessdata_dir
+                try:
+                    import pytesseract
+                    from PIL import Image, ImageDraw
+
+                    test_image = Image.new("RGB", (800, 180), "white")
+                    draw = ImageDraw.Draw(test_image)
+                    draw.text((20, 55), "PDF OCR language model test 123", fill="black")
+                    self.events.put((
+                        "log",
+                        "Testing actual OCR initialization with all language models…"
+                    ))
+                    pytesseract.image_to_string(
+                        test_image,
+                        lang="+".join(OCR_LANGUAGES),
+                        config=(
+                            f'{self._tessdata_config(tessdata_dir)} '
+                            '--oem 1 --psm 6'
+                        ),
+                    )
+                except Exception as exc:
+                    smoke_error = str(exc)
+                else:
+                    self.events.put((
+                        "log",
+                        "Tesseract successfully initialized and tested all language models."
+                    ))
+                    return tessdata_dir
 
             if attempt == 1:
                 missing_text = ", ".join(missing) if missing else "none listed"
+                details = smoke_error or diagnostics[-1200:]
                 raise RuntimeError(
-                    "Tesseract could not verify its language models "
+                    "Tesseract could not initialize its language models "
                     f"(missing: {missing_text}; exit code: {return_code}). "
-                    "The cached models were downloaded again but are still unreadable. "
-                    "Update or reinstall Tesseract 5, then try again. "
-                    f"Language data folder: {tessdata_dir}. "
-                    f"Tesseract output: {diagnostics[-1200:]}"
+                    "The cached models were downloaded again and tested, but the engine "
+                    "still cannot open them. Check the selected Tesseract installation. "
+                    f"Executable: {tesseract_exe}. "
+                    f"Data folder: {tessdata_dir}. "
+                    f"Diagnostic: {details[-1600:]}"
                 )
 
             self.events.put((
                 "log",
-                "Tesseract did not recognize these model files: " + ", ".join(missing)
+                "Tesseract language-model test failed; deleting and downloading clean model files again. "
+                + (smoke_error or ", ".join(missing))
             ))
 
         raise RuntimeError("Could not prepare Tesseract language models.")
