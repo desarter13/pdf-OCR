@@ -1,26 +1,34 @@
 # PDF OCR
 
-A Windows desktop application for extracting text from scanned PDF documents using Tesseract OCR.
+A Windows desktop application for recognizing text in scanned PDF documents with Tesseract OCR.
 
 [![Build Windows application](https://github.com/desarter13/pdf-OCR/actions/workflows/build-windows.yml/badge.svg)](https://github.com/desarter13/pdf-OCR/actions/workflows/build-windows.yml)
 
 ## Features
-- Desktop GUI built with Python and Tkinter.
-- OCR in Russian, English, or both languages.
+
+- Simple graphical interface (Tkinter).
+- Russian, English, or Russian + English OCR.
 - Export to TXT, Markdown, and DOCX.
-- Adjustable rendering resolution (DPI).
-- Progress indicator, log, and stop button.
-- Install Python dependencies from the app.
-- Opens the Tesseract Windows installer page.
+- Adjustable scan resolution (DPI).
+- Progress bar, activity log, and stop control.
+- Install Python packages from the application.
+- Opens the official Windows Tesseract installer page.
 - GitHub Actions builds a Windows executable.
 
 ## Download
-Open the **Actions** tab, choose the latest successful **Build Windows application** run, and download the `PDF_OCR-Windows` artifact. Extract `PDF_OCR.exe` from the downloaded ZIP.
 
-Python is not required to run the packaged EXE. Tesseract OCR is a separate application and must be installed on the target computer. Use the setup button in the app to open the [UB Mannheim Windows installer page](https://github.com/UB-Mannheim/tesseract/wiki). Install the Russian and/or English language data during setup.
+1. Open the **Actions** tab of this repository.
+2. Select the latest successful **Build Windows application** run.
+3. Download the `PDF_OCR-Windows` artifact.
+4. Extract and run `PDF_OCR.exe`.
+
+Python is not required to run the built executable. Tesseract OCR is a separate application and must be installed on the computer. Use the app's setup button to open the Windows installer page. Install the Russian and/or English language data during setup.
+
+Tesseract Windows builds: [UB Mannheim Tesseract wiki](https://github.com/UB-Mannheim/tesseract/wiki).
 
 ## Run from source
-Requires Windows 10/11 and Python 3.10+.
+
+Requirements: Windows 10/11 and Python 3.10+.
 
 ```powershell
 git clone https://github.com/desarter13/pdf-OCR.git
@@ -29,17 +37,24 @@ python -m pip install -r requirements.txt
 python src/pdf_ocr_gui.py
 ```
 
-## Build manually
+## Build locally
+
+Double-click `СОБРАТЬ_EXE.bat`, or run:
+
 ```powershell
 python -m pip install -r requirements-dev.txt
 python -m PyInstaller --noconfirm --clean --onefile --windowed --name PDF_OCR src/pdf_ocr_gui.py
 ```
-The executable is created at `dist/PDF_OCR.exe`. You can also double-click `СОБРАТЬ_EXE.bat`.
+
+The executable will be created at `dist/PDF_OCR.exe`.
 
 ## Notes
-- OCR quality depends on scan quality, orientation, resolution, and installed Tesseract language data.
-- Higher DPI can improve recognition but uses more memory and takes longer.
-- The app extracts text; it does not preserve the original PDF layout.
+
+- OCR quality depends on scan quality, page orientation, DPI, and installed Tesseract language data.
+- Higher DPI may improve recognition but requires more memory and processing time.
+- The app extracts text; it does not reproduce the original PDF layout.
+- DOCX export uses `python-docx`, included in `requirements.txt`.
 
 ## License
+
 MIT. See [LICENSE](LICENSE).
