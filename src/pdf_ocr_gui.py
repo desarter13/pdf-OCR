@@ -158,48 +158,146 @@ class PDFOCRApp:
         base = Path(local_app_data) if local_app_data else Path.home() / ".local" / "share"
         return base / "PDF_OCR" / "tessdata"
 
-    def _ensure_language_data(self):
-        """Download the OCR models once, into an app-owned directory."""
+    @staticmethod
+    def _tessdata_config(tessdata_dir):
+        # Forward slashes avoid Windows backslash parsing issues in pytesseract config.
+        normalized = str(Path(tessdata_dir).resolve()).replace("\\", "/")
+        return f'--tessdata-dir "{normalized}"'
+
+    @staticmethod
+    def _list_tesseract_languages(tesseract_exe, tessdata_dir):
+        """Ask the actual Tesseract binary which models it can load from this folder."""
+        command = [
+            tesseract_exe,
+            "--list-langs",
+            "--tessdata-dir",
+            str(Path(tessdata_dir).resolve()),
+        ]
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
+        output = (result.stdout or "") + "\n" + (result.stderr or "")
+        available = {
+            line.strip()
+            for line in output.splitlines()
+            if re.fullmatch(r"[a-z0-9_]+", line.strip())
+        }
+        if result.returncode != 0:
+            raise RuntimeError(
+                "Tesseract could not read its language data folder. "
+                f"Command output: {output[-1500:]}"
+            )
+        return available
+
+    @staticmethod
+    def _download_language_model(language, target):
+        temporary = target.with_suffix(".traineddata.download")
+        url = LANGUAGE_DATA_URL.format(language)
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "PDF-OCR/1.3"}
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=180) as response:
+                with open(temporary, "wb") as output:
+                    shutil.copyfileobj(response, output)
+
+            if not temporary.exists() or temporary.stat().st_size < 1_000_000:
+                raise RuntimeError(
+                    f"The downloaded {language} model is too small to be valid."
+                )
+
+            with open(temporary, "rb") as downloaded:
+                header = downloaded.read(256).lstrip().lower()
+
+            if (
+                header.startswith(b"version https://git-lfs.github.com/spec/v1")
+                or header.startswith(b"<!doctype html")
+                or header.startswith(b"<html")
+            ):
+                raise RuntimeError(
+                    f"GitHub returned a web page or Git LFS pointer instead of {language}.traineddata."
+                )
+
+            os.replace(temporary, target)
+        except Exception:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+
+    def _ensure_language_data(self, tesseract_exe):
+        """Download models and verify that this installed Tesseract can actually load them."""
         tessdata_dir = self._language_data_directory()
         tessdata_dir.mkdir(parents=True, exist_ok=True)
+        required = set(LANGUAGE_DATA_FILES)
 
-        for language in LANGUAGE_DATA_FILES:
-            if self.stop_event.is_set():
-                raise RuntimeError("OCR was cancelled while preparing language models.")
+        # A previous version only checked file size. Verify with Tesseract itself and
+        # refresh every model once if any cached file is invalid or unreadable.
+        for attempt in range(2):
+            if attempt == 1:
+                self.events.put((
+                    "log",
+                    "Tesseract could not load the cached models; downloading clean copies…"
+                ))
+                for language in LANGUAGE_DATA_FILES:
+                    (tessdata_dir / f"{language}.traineddata").unlink(missing_ok=True)
 
-            target = tessdata_dir / f"{language}.traineddata"
-            if target.is_file() and target.stat().st_size > 100_000:
-                continue
+            for language in LANGUAGE_DATA_FILES:
+                if self.stop_event.is_set():
+                    raise RuntimeError("OCR was cancelled while preparing language models.")
 
-            self.events.put(("log", f"Downloading OCR language model: {language}…"))
-            temporary = target.with_suffix(".traineddata.download")
-            url = LANGUAGE_DATA_URL.format(language)
-            request = urllib.request.Request(
-                url, headers={"User-Agent": "PDF-OCR/1.2"}
-            )
-            try:
-                with urllib.request.urlopen(request, timeout=120) as response:
-                    with open(temporary, "wb") as output:
-                        shutil.copyfileobj(response, output)
-                if not temporary.exists() or temporary.stat().st_size <= 100_000:
-                    raise RuntimeError(f"Downloaded language model {language} is incomplete.")
-                os.replace(temporary, target)
-                self.events.put(("log", f"Language model ready: {language}"))
-            except Exception:
-                try:
-                    temporary.unlink(missing_ok=True)
-                except OSError:
-                    pass
-                raise
+                target = tessdata_dir / f"{language}.traineddata"
+                if target.is_file() and target.stat().st_size >= 1_000_000:
+                    with open(target, "rb") as existing:
+                        header = existing.read(256).lstrip().lower()
+                    invalid_header = (
+                        header.startswith(b"version https://git-lfs.github.com/spec/v1")
+                        or header.startswith(b"<!doctype html")
+                        or header.startswith(b"<html")
+                    )
+                    if not invalid_header:
+                        continue
 
-        return tessdata_dir
+                self.events.put(("log", f"Downloading OCR language model: {language}…"))
+                self._download_language_model(language, target)
+                self.events.put((
+                    "log",
+                    f"Language model ready: {language} ({target.stat().st_size // 1_000_000} MB)"
+                ))
+
+            available = self._list_tesseract_languages(tesseract_exe, tessdata_dir)
+            missing = sorted(required - available)
+            if not missing:
+                self.events.put(("log", "Tesseract verified all language models successfully."))
+                return tessdata_dir
+
+            if attempt == 1:
+                raise RuntimeError(
+                    "Tesseract still cannot load these language models: "
+                    + ", ".join(missing)
+                    + ". Update or reinstall Tesseract 5, then try again. "
+                    + f"Language data folder: {tessdata_dir}"
+                )
+
+            self.events.put((
+                "log",
+                "Tesseract did not recognize these model files: " + ", ".join(missing)
+            ))
+
+        raise RuntimeError("Could not prepare Tesseract language models.")
 
     @staticmethod
     def _auto_orient(image, tessdata_dir, apply_rotation=True):
         """Use Tesseract OSD to detect the main script and optionally correct page rotation."""
         import pytesseract
 
-        config = f'--tessdata-dir "{tessdata_dir}"'
+        config = PDFOCRApp._tessdata_config(tessdata_dir)
         try:
             result = pytesseract.image_to_osd(image, config=config)
             rotate_match = re.search(r"Rotate:\s*(\d+)", result)
@@ -433,8 +531,11 @@ class PDFOCRApp:
             do_preprocess = self.preprocess.get()
             do_deskew = self.deskew.get()
             dpi = int(self.dpi.get())
-            tessdata_dir = self._ensure_language_data()
-            base_config = f'--tessdata-dir "{tessdata_dir}" --oem 1 --psm 3 -c preserve_interword_spaces=1'
+            tessdata_dir = self._ensure_language_data(tess)
+            base_config = (
+                f'{self._tessdata_config(tessdata_dir)} '
+                '--oem 1 --psm 3 -c preserve_interword_spaces=1'
+            )
 
             for index, page in enumerate(doc):
                 if self.stop_event.is_set():
@@ -512,6 +613,14 @@ class PDFOCRApp:
                     self.stop_btn.config(state="disabled")
                     self.status.set(f"Saved {count} of {total} pages: {path}")
                     self._log("OCR stopped by user." if stopped else "OCR completed.")
+                    try:
+                        os.startfile(os.path.normpath(path))
+                        self._log("Opened the output file in the default application.")
+                    except OSError as exc:
+                        messagebox.showwarning(
+                            "File saved",
+                            f"The OCR result was saved, but Windows could not open it automatically:\n{exc}"
+                        )
                     messagebox.showinfo("Finished", f"Saved {count} page(s) to:\n{path}")
                 elif kind == "error":
                     self.start_btn.config(state="normal")
