@@ -171,7 +171,7 @@ class PDFOCRApp:
         return not missing and bool(tess)
 
     def _install_dependencies(self):
-        packages = ["pymupdf", "pytesseract", "pillow", "python-docx"]
+        packages = ["pymupdf", "pytesseract", "pillow", "python-docx", "numpy"]
         self._log("Installing: " + " ".join(packages))
         self.status.set("Installing Python libraries…")
         self.start_btn.config(state="disabled")
