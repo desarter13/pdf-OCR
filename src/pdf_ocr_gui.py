@@ -27,13 +27,48 @@ LANGUAGE_DATA_FILES = (*OCR_LANGUAGES, "osd")
 LANGUAGE_DATA_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/{}.traineddata"
 
 
+def _tesseract_version(executable):
+    try:
+        result = subprocess.run(
+            [executable, "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+        )
+        output = (result.stdout or "") + "\n" + (result.stderr or "")
+        match = re.search(r"tesseract\s+v?(\d+)\.(\d+)(?:\.(\d+))?", output, re.IGNORECASE)
+        if not match:
+            return None
+        return tuple(int(part or 0) for part in match.groups())
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def find_tesseract():
-    found = shutil.which("tesseract")
-    if found:
-        return found
-    if os.path.isfile(DEFAULT_TESSERACT):
-        return DEFAULT_TESSERACT
-    return None
+    """Prefer a modern installed Tesseract and avoid older copies earlier on PATH."""
+    candidates = []
+    for candidate in (
+        DEFAULT_TESSERACT,
+        str(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Tesseract-OCR" / "tesseract.exe"),
+        str(Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Tesseract-OCR" / "tesseract.exe"),
+        shutil.which("tesseract"),
+    ):
+        if candidate and os.path.isfile(candidate) and candidate not in candidates:
+            candidates.append(candidate)
+
+    supported = []
+    for candidate in candidates:
+        version = _tesseract_version(candidate)
+        if version and version >= (4, 0, 0):
+            supported.append((version, candidate))
+
+    if not supported:
+        return None
+    # Highest version first; preserve candidate order when versions are equal.
+    supported.sort(key=lambda item: item[0], reverse=True)
+    return supported[0][1]
 
 
 class PDFOCRApp:
@@ -159,10 +194,21 @@ class PDFOCRApp:
         return base / "PDF_OCR" / "tessdata"
 
     @staticmethod
-    def _tessdata_config(tessdata_dir):
-        # Forward slashes avoid Windows backslash parsing issues in pytesseract config.
-        normalized = str(Path(tessdata_dir).resolve()).replace("\\", "/")
+    def _tessdata_parent_directory(tessdata_dir):
+        # Tesseract expects the directory containing "tessdata", not the tessdata
+        # folder itself, for both --tessdata-dir and TESSDATA_PREFIX.
+        return Path(tessdata_dir).resolve().parent
+
+    @classmethod
+    def _tessdata_config(cls, tessdata_dir):
+        normalized = str(cls._tessdata_parent_directory(tessdata_dir)).replace("\\", "/")
         return f'--tessdata-dir "{normalized}"'
+
+    @classmethod
+    def _tessdata_environment(cls, tessdata_dir):
+        environment = os.environ.copy()
+        environment["TESSDATA_PREFIX"] = str(cls._tessdata_parent_directory(tessdata_dir))
+        return environment
 
     @staticmethod
     def _list_tesseract_languages(tesseract_exe, tessdata_dir):
@@ -171,7 +217,7 @@ class PDFOCRApp:
             tesseract_exe,
             "--list-langs",
             "--tessdata-dir",
-            str(Path(tessdata_dir).resolve()),
+            str(PDFOCRApp._tessdata_parent_directory(tessdata_dir)),
         ]
         result = subprocess.run(
             command,
@@ -180,6 +226,7 @@ class PDFOCRApp:
             encoding="utf-8",
             errors="replace",
             timeout=60,
+            env=PDFOCRApp._tessdata_environment(tessdata_dir),
         )
         output = (result.stdout or "") + "\n" + (result.stderr or "")
         available = {
@@ -369,7 +416,11 @@ class PDFOCRApp:
             self.dep_label.config(text="Missing Python libraries: " + ", ".join(missing))
         else:
             self.dep_label.config(text="Python libraries: OK")
-        self._log("Tesseract: " + (tess if tess else "not found"))
+        if tess:
+            version = _tesseract_version(tess)
+            self._log(f"Tesseract 4+ found: {tess} (version {version})")
+        else:
+            self._log("Tesseract 4+ not found. Install or update Tesseract.")
         if tess and pytesseract:
             pytesseract.pytesseract.tesseract_cmd = tess
         return not missing and bool(tess)
@@ -532,6 +583,9 @@ class PDFOCRApp:
             do_deskew = self.deskew.get()
             dpi = int(self.dpi.get())
             tessdata_dir = self._ensure_language_data(tess)
+            # Configure the documented parent-of-tessdata path for every Tesseract
+            # process launched by pytesseract. The explicit flag uses the same parent.
+            os.environ["TESSDATA_PREFIX"] = str(self._tessdata_parent_directory(tessdata_dir))
             base_config = (
                 f'{self._tessdata_config(tessdata_dir)} '
                 '--oem 1 --psm 3 -c preserve_interword_spaces=1'
