@@ -124,6 +124,7 @@ class PDFOCRApp:
         for label, value in (("TXT", "txt"), ("Markdown", "md"), ("DOCX", "docx")):
             ttk.Radiobutton(options, text=label, variable=self.output_format, value=value,
                             command=self._update_output_extension).pack(side="left", padx=7)
+        ttk.Label(options, text="EPUB and TXT are always converted to Markdown.", foreground="#666").pack(side="left", padx=(16, 0))
         ttk.Label(options, text="DPI:").pack(side="left", padx=(22, 4))
         ttk.Spinbox(options, from_=150, to=600, increment=50, textvariable=self.dpi,
                     width=6).pack(side="left")
@@ -174,7 +175,7 @@ class PDFOCRApp:
 
         actions = ttk.Frame(main)
         actions.pack(fill="x", pady=12)
-        self.start_btn = ttk.Button(actions, text="Start OCR", command=self._start)
+        self.start_btn = ttk.Button(actions, text="Start / Convert", command=self._start)
         self.start_btn.pack(side="left")
         self.stop_btn = ttk.Button(actions, text="Stop", command=self._stop, state="disabled")
         self.stop_btn.pack(side="left", padx=8)
