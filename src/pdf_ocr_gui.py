@@ -203,7 +203,10 @@ class PDFOCRApp:
     @classmethod
     def _tessdata_config(cls, tessdata_dir):
         normalized = str(cls._tessdata_directory(tessdata_dir)).replace("\\", "/")
-        return f'--tessdata-dir "{normalized}"'
+        # pytesseract splits config strings on whitespace and passes quotes literally.
+        # Rely on TESSDATA_PREFIX (set to this exact directory) instead of passing
+        # a quoted --tessdata-dir argument that Tesseract interprets as part of the path.
+        return ""
 
     @classmethod
     def _tessdata_environment(cls, tessdata_dir):
