@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import tempfile
 import time
 import webbrowser
 from pathlib import Path
@@ -88,6 +89,7 @@ class PDFOCRApp:
         self.dpi = tk.IntVar(value=400)
         self.preprocess = tk.BooleanVar(value=True)
         self.deskew = tk.BooleanVar(value=True)
+        self.keep_page_images = tk.BooleanVar(value=True)
         self.status = tk.StringVar(value="Ready")
         self._build_ui()
         self._check_dependencies()
@@ -137,9 +139,17 @@ class PDFOCRApp:
             text="Languages are detected automatically: Russian, English, Modern and Ancient Greek, and Hebrew.",
             foreground="#666"
         ).pack(anchor="w", pady=(6, 0))
+        ttk.Checkbutton(
+            quality,
+            text="Preserve original pages: photos, diagrams, tables, charts and other graphics",
+            variable=self.keep_page_images
+        ).pack(anchor="w", pady=(7, 0))
         ttk.Label(
             quality,
             text=(
+                "DOCX: original page images are embedded in an appendix. "
+                "TXT/Markdown: an accompanying *_assets folder is created; keep it beside the result file. "
+                "Images are saved at 180 DPI and increase output size.\n"
                 "Time depends on PDF size, scan quality, DPI, and computer speed. "
                 "An approximate remaining time appears after the first page. "
                 "OCR uses the processor heavily and may slow other applications; "
@@ -251,7 +261,9 @@ class PDFOCRApp:
             "а также исходную последовательность материала.\n"
             "6. Особенно бережно обращаться с греческим и древнегреческим текстом, "
             "еврейским текстом, диакритикой, ударениями, транслитерацией и письмом справа налево. "
-            "Не переводить и не нормализовать оригинальные языковые формы.\n\n"
+            "Не переводить и не нормализовать оригинальные языковые формы.\n"
+            "7. Не удалять и не пропускать фотографии, схемы, таблицы, диаграммы, графики и подписи к ним. "
+            "Сохранять исходные изображения страниц и визуальные приложения, если они присутствуют в файле.\n\n"
             "Ограничения:\n"
             "- Не пересказывать, не сокращать и не переписывать содержание своими словами.\n"
             "- Не исправлять авторские идеи, богословские утверждения или фактические тезисы: "
@@ -655,6 +667,18 @@ class PDFOCRApp:
         self.status.set("Stopping after current page…")
 
     @staticmethod
+    def _available_assets_directory(output_path):
+        """Choose a new sidecar directory without overwriting existing user files."""
+        output_path = Path(output_path)
+        base_name = output_path.stem + "_assets"
+        candidate = output_path.parent / base_name
+        suffix = 2
+        while candidate.exists():
+            candidate = output_path.parent / f"{base_name}_{suffix}"
+            suffix += 1
+        return candidate
+
+    @staticmethod
     def _prepare_image(image, do_deskew=True):
         """Improve a scanned page without forcing aggressive black-and-white thresholding."""
         import numpy as np
@@ -737,6 +761,8 @@ class PDFOCRApp:
 
     def _ocr_worker(self):
         doc = None
+        page_image_dir = None
+        created_assets_dir = None
         run_started = time.perf_counter()
         page_durations = []
         try:
@@ -751,8 +777,15 @@ class PDFOCRApp:
             pages = []
             do_preprocess = self.preprocess.get()
             do_deskew = self.deskew.get()
+            keep_page_images = self.keep_page_images.get()
             dpi = int(self.dpi.get())
             tessdata_dir = self._ensure_language_data(tess)
+            if keep_page_images:
+                page_image_dir = Path(tempfile.mkdtemp(prefix="pdf_ocr_original_pages_"))
+                self.events.put((
+                    "log",
+                    "Preserving original page visuals at 180 DPI (photos, diagrams, tables and charts)…"
+                ))
             # Configure the exact folder containing the .traineddata files for every
             # Tesseract process launched by pytesseract.
             os.environ["TESSDATA_PREFIX"] = str(self._tessdata_directory(tessdata_dir))
@@ -765,6 +798,19 @@ class PDFOCRApp:
                 if self.stop_event.is_set():
                     break
                 page_started = time.perf_counter()
+                if page_image_dir is not None:
+                    visual_pixmap = page.get_pixmap(dpi=180, alpha=False)
+                    visual_image = Image.frombytes(
+                        "RGB",
+                        [visual_pixmap.width, visual_pixmap.height],
+                        visual_pixmap.samples,
+                    )
+                    visual_path = page_image_dir / f"page_{index + 1:04d}.jpg"
+                    visual_image.save(
+                        visual_path, format="JPEG", quality=92, optimize=True, progressive=True
+                    )
+                    del visual_image, visual_pixmap
+
                 pix = page.get_pixmap(dpi=dpi, alpha=False)
                 image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
                 if do_preprocess:
@@ -797,7 +843,41 @@ class PDFOCRApp:
             doc = None
             if not pages:
                 raise RuntimeError("No pages were recognized.")
-            self._save_result(pages, self.output_path.get(), self.output_format.get())
+            output_path = Path(self.output_path.get())
+            output_format = self.output_format.get()
+            page_image_paths = None
+            assets_folder_name = None
+
+            if page_image_dir is not None:
+                page_image_paths = [
+                    page_image_dir / f"page_{number:04d}.jpg"
+                    for number in range(1, len(pages) + 1)
+                ]
+                if output_format in {"txt", "md"}:
+                    assets_dir = self._available_assets_directory(output_path)
+                    shutil.move(str(page_image_dir), str(assets_dir))
+                    page_image_dir = None
+                    created_assets_dir = assets_dir
+                    page_image_paths = [
+                        assets_dir / f"page_{number:04d}.jpg"
+                        for number in range(1, len(pages) + 1)
+                    ]
+                    assets_folder_name = assets_dir.name
+                    self.events.put((
+                        "log",
+                        f"Original page images saved in: {assets_dir}"
+                    ))
+
+            self._save_result(
+                pages,
+                str(output_path),
+                output_format,
+                page_image_paths=page_image_paths,
+                assets_folder_name=assets_folder_name,
+            )
+            created_assets_dir = None
+            if page_image_dir is not None:
+                self.events.put(("log", "Original page images embedded in the DOCX appendix."))
             total_elapsed = time.perf_counter() - run_started
             average_page = sum(page_durations) / len(page_durations) if page_durations else 0
             self.events.put((
@@ -806,14 +886,23 @@ class PDFOCRApp:
             ))
         except Exception as exc:
             self.events.put(("error", str(exc)))
+        except Exception:
+            if created_assets_dir is not None and created_assets_dir.exists():
+                shutil.rmtree(created_assets_dir, ignore_errors=True)
+            raise
         finally:
             if doc is not None:
                 doc.close()
+            if page_image_dir is not None and page_image_dir.exists():
+                shutil.rmtree(page_image_dir, ignore_errors=True)
 
     @staticmethod
-    def _save_result(pages, path, fmt):
+    def _save_result(pages, path, fmt, page_image_paths=None, assets_folder_name=None):
+        page_image_paths = page_image_paths or []
         if fmt == "docx":
             from docx import Document
+            from docx.shared import Inches
+
             document = Document()
             for number, text in enumerate(pages, 1):
                 document.add_heading(f"Page {number}", level=2)
@@ -822,16 +911,37 @@ class PDFOCRApp:
                         paragraph = document.add_paragraph(paragraph_text)
                         if PDFOCRApp._contains_mostly_hebrew(paragraph_text):
                             PDFOCRApp._set_paragraph_rtl(paragraph)
+
+            if page_image_paths:
+                document.add_page_break()
+                document.add_heading("Original page images", level=1)
+                for number, image_path in enumerate(page_image_paths, 1):
+                    if number > 1:
+                        document.add_page_break()
+                    document.add_heading(f"Original page {number}", level=2)
+                    document.add_picture(str(image_path), width=Inches(6.1))
+
             document.save(path)
         elif fmt == "md":
             with open(path, "w", encoding="utf-8") as file:
                 file.write("# OCR result\n\n")
                 for number, text in enumerate(pages, 1):
-                    file.write(f"## Page {number}\n\n{text}\n\n")
+                    file.write(f"## Page {number}\n\n")
+                    if number <= len(page_image_paths) and assets_folder_name:
+                        image_ref = quote(
+                            f"{assets_folder_name}/page_{number:04d}.jpg",
+                            safe="/_-."
+                        )
+                        file.write(f"![Original page {number}]({image_ref})\n\n")
+                    file.write(f"{text}\n\n")
         else:
             with open(path, "w", encoding="utf-8") as file:
                 for number, text in enumerate(pages, 1):
-                    file.write(f"--- Page {number} ---\n\n{text}\n\n")
+                    file.write(f"--- Page {number} ---\n\n")
+                    if number <= len(page_image_paths) and assets_folder_name:
+                        image_ref = f"{assets_folder_name}/page_{number:04d}.jpg"
+                        file.write(f"[Original page image: {image_ref}]\n\n")
+                    file.write(f"{text}\n\n")
 
     def _process_events(self):
         try:
