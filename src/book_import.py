@@ -42,7 +42,7 @@ def convert_epub_to_markdown(epub_path: str | Path, images_dir: str | Path) -> t
         if archive_name not in saved_images:
             images_dir.mkdir(parents=True, exist_ok=True)
             suffix = Path(archive_name).suffix.lower() or ".bin"
-            stem = re.sub(r"[^\\w.-]+", "_", Path(archive_name).stem, flags=re.UNICODE).strip("._") or "image"
+            stem = re.sub(r"[^\w.-]+", "_", Path(archive_name).stem, flags=re.UNICODE).strip("._") or "image"
             filename = f"{len(saved_images) + 1:04d}_{stem}{suffix}"
             (images_dir / filename).write_bytes(archive.read(archive_name))
             saved_images[archive_name] = f"images/{filename}"
@@ -97,7 +97,10 @@ def convert_epub_to_markdown(epub_path: str | Path, images_dir: str | Path) -> t
             text = "".join(inline(child, content_href) for child in node.children).strip()
             return [text] if text else []
         if name == "blockquote":
-            inner = "\n\n".join(blocks(child, content_href, depth + 1) for child in node.children)
+            parts = []
+            for child in node.children:
+                parts.extend(blocks(child, content_href, depth + 1))
+            inner = "\n\n".join(parts)
             return ["\n".join("> " + line if line else ">" for line in inner.splitlines())] if inner.strip() else []
         if name in {"ul", "ol"}:
             result = []
@@ -208,7 +211,7 @@ def convert_txt_to_markdown(txt_path: str | Path) -> tuple[str, str, str]:
         value = line.strip()
         if not value or len(value) > 100:
             return False
-        if re.match(r"^(глава|часть|раздел|chapter|part|section)\\s+([\\wIVXLCDM.-]+)", value, re.IGNORECASE):
+        if re.match(r"^(глава|часть|раздел|chapter|part|section)\s+([\wIVXLCDM.-]+)", value, re.IGNORECASE):
             return True
         letters = [char for char in value if char.isalpha()]
         if len(letters) >= 4 and value == value.upper() and len(value) <= 90:
@@ -234,11 +237,11 @@ def convert_txt_to_markdown(txt_path: str | Path) -> tuple[str, str, str]:
             continue
         if is_heading(line, index):
             flush()
-            level = 1 if re.match(r"^(глава|часть|chapter|part)\\b", line, re.IGNORECASE) else 2
+            level = 1 if re.match(r"^(глава|часть|chapter|part)\b", line, re.IGNORECASE) else 2
             output.append(f"{'#' * level} {line}")
             index += 1
             continue
-        if re.match(r"^(?:[-*+]\\s+|\\d+[.)]\\s+)", line):
+        if re.match(r"^(?:[-*+]\s+|\d+[.)]\s+)", line):
             flush()
             output.append(line)
             index += 1
