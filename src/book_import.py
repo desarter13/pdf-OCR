@@ -37,7 +37,15 @@ def convert_epub_to_markdown(epub_path: str | Path, images_dir: str | Path) -> t
         archive_name = posixpath.normpath(
             posixpath.join(posixpath.dirname(content_href), unquote(parsed.path))
         )
-        if archive_name.startswith("../") or archive_name not in archive.namelist():
+        archive_names = archive.namelist()
+        if archive_name not in archive_names:
+            suffix_match = next(
+                (name for name in archive_names if name.endswith("/" + archive_name)),
+                None,
+            )
+            if suffix_match:
+                archive_name = suffix_match
+        if archive_name.startswith("../") or archive_name not in archive_names:
             return alt or ""
         if archive_name not in saved_images:
             images_dir.mkdir(parents=True, exist_ok=True)
@@ -191,12 +199,17 @@ def convert_txt_to_markdown(txt_path: str | Path) -> tuple[str, str, str]:
     path = Path(txt_path)
     raw = path.read_bytes()
     text = None
-    for encoding in ("utf-8-sig", "utf-16", "cp1251", "cp1252"):
-        try:
-            text = raw.decode(encoding)
-            break
-        except UnicodeDecodeError:
-            continue
+    if raw.startswith((b"\\xff\\xfe\\x00\\x00", b"\\x00\\x00\\xfe\\xff")):
+        text = raw.decode("utf-32")
+    elif raw.startswith((b"\\xff\\xfe", b"\\xfe\\xff")):
+        text = raw.decode("utf-16")
+    else:
+        for encoding in ("utf-8-sig", "cp1251", "cp1252"):
+            try:
+                text = raw.decode(encoding)
+                break
+            except UnicodeDecodeError:
+                continue
     if text is None:
         text = raw.decode("utf-8", errors="replace")
 
