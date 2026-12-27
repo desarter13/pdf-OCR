@@ -235,6 +235,11 @@ def convert_txt_to_markdown(txt_path: str | Path) -> tuple[str, str, str]:
             flush()
             index += 1
             continue
+        if re.match(r"^#{1,6}\s+", line):
+            flush()
+            output.append(line)
+            index += 1
+            continue
         if is_heading(line, index):
             flush()
             level = 1 if re.match(r"^(глава|часть|chapter|part)\b", line, re.IGNORECASE) else 2
