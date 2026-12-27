@@ -1,4 +1,5 @@
 import os
+import json
 import queue
 import shutil
 import subprocess
@@ -955,8 +956,19 @@ class PDFOCRApp:
 
             document.save(path)
         elif fmt == "md":
+            book_dir = Path(path).parent
+            book_title = re.sub(r"[_-]+", " ", book_dir.name).strip() or book_dir.name
+            book_id = re.sub(r"[^\\w-]+", "-", book_dir.name.lower(), flags=re.UNICODE).strip("-") or "book"
             with open(path, "w", encoding="utf-8") as file:
-                file.write("# OCR result\n\n")
+                file.write("---\n")
+                file.write(f"id: {json.dumps(book_id, ensure_ascii=False)}\n")
+                file.write(f"title: {json.dumps(book_title, ensure_ascii=False)}\n")
+                file.write('author: "Автор не указан"\n')
+                file.write('category: "Книга"\n')
+                file.write("language: ru\n")
+                file.write("published: true\n")
+                file.write("---\n\n")
+                file.write(f"# {book_title}\n\n")
                 for number, text in enumerate(pages, 1):
                     file.write(f"## Page {number}\n\n")
                     if number <= len(page_image_paths) and assets_folder_name:
