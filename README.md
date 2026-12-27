@@ -37,6 +37,7 @@ The first time you start OCR, the application automatically downloads the requir
 - Opens the resulting TXT, Markdown, or DOCX file automatically when OCR finishes.
 - Opens ChatGPT with a ready-made editorial prompt for an existing OCR result (the user attaches the local TXT, Markdown, or DOCX file in the browser).
 - Export to TXT, Markdown, and DOCX; Hebrew-dominant DOCX paragraphs are formatted right-to-left.
+- Optional preservation of every original PDF page as a 180 DPI image, keeping photos, diagrams, tables, charts, captions, and other visual elements.
 - Adjustable scan resolution (DPI), contrast enhancement, denoising, sharpening, and automatic deskewing.
 - Progress bar, activity log, and stop control, with per-page processing times, average page time, total run time, and a continuously updated estimated remaining time.
 - Install Python packages from the application when running from source.
@@ -81,10 +82,10 @@ git push origin v1.0.0
 - Preprocessing improves contrast, reduces small specks, sharpens text, and estimates small page rotations. It can be disabled if it makes a particular scan worse.
 - Automatic script detection identifies the dominant script on each page. The OCR pass keeps all supported language models available so shorter Greek or Hebrew passages can still be recognized on pages dominated by Russian or English.
 - The app passes the exact folder containing the `.traineddata` files to each Tesseract process. It does not rely on a machine-wide environment variable.
-- Higher DPI may improve recognition but requires more memory and processing time.
+- Higher DPI may improve recognition but requires more memory and processing time. Preserving page visuals adds rendering time and disk usage; it uses a separate 180 DPI image so it does not depend on the OCR DPI setting.
 - OCR is processor-intensive and may noticeably slow other applications while running. The application processes pages sequentially rather than loading the entire PDF into memory at once.
 - There is no reliable universal time estimate before processing starts: speed depends on page count, scan resolution and quality, text density, preprocessing, language models, and computer performance. After the first page, the application estimates the remaining time from the measured average page-processing speed and updates it after each page. This estimate is approximate; the first page may take longer because of initialization and orientation detection.
-- The app extracts text; it does not reproduce the original PDF layout.
+- The app does not reconstruct the original page layout as editable Word objects. When **Preserve original pages** is enabled (on by default), the complete visual appearance of each page is retained as a 180 DPI JPEG: in a dedicated appendix in DOCX, inline in Markdown, and in a companion `<filename>_assets` folder referenced by TXT. Keep that assets folder beside the TXT or Markdown file. Existing assets folders are never overwritten; a numbered folder name is used when needed. Page images are raster pictures, not editable charts or tables.
 - DOCX export uses `python-docx`, included in `requirements.txt`.
 
 ## License
