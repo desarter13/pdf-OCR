@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from pathlib import Path
 import math
@@ -136,6 +137,18 @@ class PDFOCRApp:
             text="Languages are detected automatically: Russian, English, Modern and Ancient Greek, and Hebrew.",
             foreground="#666"
         ).pack(anchor="w", pady=(6, 0))
+        ttk.Label(
+            quality,
+            text=(
+                "Time depends on PDF size, scan quality, DPI, and computer speed. "
+                "An approximate remaining time appears after the first page. "
+                "OCR uses the processor heavily and may slow other applications; "
+                "pages are processed one at a time to limit memory use."
+            ),
+            foreground="#666",
+            wraplength=740,
+            justify="left"
+        ).pack(anchor="w", pady=(5, 0))
 
         setup = ttk.LabelFrame(main, text="4. Setup", padding=10)
         setup.pack(fill="x", pady=5)
@@ -161,6 +174,17 @@ class PDFOCRApp:
         log_frame.pack(fill="both", expand=True, pady=(8, 0))
         self.log = tk.Text(log_frame, height=10, wrap="word", state="disabled")
         self.log.pack(fill="both", expand=True)
+
+    @staticmethod
+    def _format_duration(seconds):
+        seconds = max(0, int(round(seconds)))
+        minutes, remaining_seconds = divmod(seconds, 60)
+        hours, minutes = divmod(minutes, 60)
+        if hours:
+            return f"{hours} h {minutes} min {remaining_seconds} s"
+        if minutes:
+            return f"{minutes} min {remaining_seconds} s"
+        return f"{remaining_seconds} s"
 
     def _log(self, text):
         self.log.configure(state="normal")
@@ -713,6 +737,8 @@ class PDFOCRApp:
 
     def _ocr_worker(self):
         doc = None
+        run_started = time.perf_counter()
+        page_durations = []
         try:
             import fitz
             import pytesseract
@@ -738,6 +764,7 @@ class PDFOCRApp:
             for index, page in enumerate(doc):
                 if self.stop_event.is_set():
                     break
+                page_started = time.perf_counter()
                 pix = page.get_pixmap(dpi=dpi, alpha=False)
                 image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
                 if do_preprocess:
@@ -752,18 +779,31 @@ class PDFOCRApp:
                 )
                 text = self._data_to_paragraphs(data)
                 pages.append(text.strip())
-                self.events.put(("progress", index + 1, total))
+                page_elapsed = time.perf_counter() - page_started
+                page_durations.append(page_elapsed)
+                pages_done = index + 1
+                remaining_pages = total - pages_done
+                average_page = sum(page_durations) / len(page_durations)
+                eta_seconds = average_page * remaining_pages
+                self.events.put(("progress", pages_done, total, eta_seconds))
                 self.events.put((
                     "log",
-                    f"Recognized page {index + 1} of {total}; main script: {detected_script}; "
-                    f"models: {language_order}"
+                    f"Page {pages_done}/{total}: {self._format_duration(page_elapsed)}; "
+                    f"average: {self._format_duration(average_page)} per page; "
+                    f"estimated remaining: {self._format_duration(eta_seconds)}; "
+                    f"main script: {detected_script}; models: {language_order}"
                 ))
             doc.close()
             doc = None
             if not pages:
                 raise RuntimeError("No pages were recognized.")
             self._save_result(pages, self.output_path.get(), self.output_format.get())
-            self.events.put(("done", len(pages), total, self.output_path.get(), self.stop_event.is_set()))
+            total_elapsed = time.perf_counter() - run_started
+            average_page = sum(page_durations) / len(page_durations) if page_durations else 0
+            self.events.put((
+                "done", len(pages), total, self.output_path.get(),
+                self.stop_event.is_set(), total_elapsed, average_page
+            ))
         except Exception as exc:
             self.events.put(("error", str(exc)))
         finally:
@@ -801,16 +841,26 @@ class PDFOCRApp:
                 if kind == "log":
                     self._log(str(event[1]))
                 elif kind == "progress":
-                    _, current, total = event
+                    _, current, total, eta_seconds = event
                     self.progress["maximum"] = total
                     self.progress["value"] = current
-                    self.status.set(f"Recognizing page {current} of {total}…")
+                    self.status.set(
+                        f"Recognized {current} of {total}; approximately "
+                        f"{self._format_duration(eta_seconds)} remaining"
+                    )
                 elif kind == "done":
-                    _, count, total, path, stopped = event
+                    _, count, total, path, stopped, elapsed, average_page = event
                     self.start_btn.config(state="normal")
                     self.stop_btn.config(state="disabled")
                     self.status.set(f"Saved {count} of {total} pages: {path}")
                     self._log("OCR stopped by user." if stopped else "OCR completed.")
+                    self._log(
+                        f"Total time (including model preparation and saving): "
+                        f"{self._format_duration(elapsed)}."
+                    )
+                    self._log(
+                        f"Average page processing time: {self._format_duration(average_page)}."
+                    )
                     try:
                         os.startfile(os.path.normpath(path))
                         self._log("Opened the output file in the default application.")
@@ -819,7 +869,11 @@ class PDFOCRApp:
                             "File saved",
                             f"The OCR result was saved, but Windows could not open it automatically:\n{exc}"
                         )
-                    messagebox.showinfo("Finished", f"Saved {count} page(s) to:\n{path}")
+                    messagebox.showinfo(
+                        "Finished",
+                        f"Saved {count} of {total} page(s) to:\n{path}\n\n"
+                        f"Total time: {self._format_duration(elapsed)}."
+                    )
                 elif kind == "error":
                     self.start_btn.config(state="normal")
                     self.stop_btn.config(state="disabled")
