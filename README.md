@@ -1,6 +1,6 @@
-# PDF OCR
+# PDF OCR & Book Converter
 
-A Windows desktop application for recognizing text in scanned PDF documents with Tesseract OCR.
+A Windows desktop application for recognizing scanned PDF books and converting digital EPUB/TXT books into Markdown.
 
 [![Build Windows application](https://github.com/desarter13/pdf-OCR/actions/workflows/build-windows.yml/badge.svg)](https://github.com/desarter13/pdf-OCR/actions/workflows/build-windows.yml)
 
@@ -14,9 +14,9 @@ A Windows desktop application for recognizing text in scanned PDF documents with
 
 If Windows SmartScreen displays a warning for an unrecognized app, verify that you downloaded the EXE from this repository's Releases page before choosing whether to run it.
 
-### One separate requirement: Tesseract
+### Tesseract is needed only for scanned PDFs
 
-Tesseract OCR is the recognition engine and is installed separately from the application.
+Tesseract OCR is the recognition engine for scanned PDF documents and is installed separately from the application. EPUB and TXT conversion works without Tesseract.
 
 1. Open the app.
 2. Click **Install / find Tesseract**.
@@ -30,13 +30,16 @@ The first time you start OCR, the application automatically downloads the requir
 ## Features
 
 - Simple graphical interface (Tkinter).
+- Imports PDF, EPUB, and TXT source files.
+- Converts EPUB directly into a Markdown book package, preserving chapter order, headings, paragraphs, lists, block quotes, tables, hyperlinks, and referenced images. Extracted images are stored in the book's `images/` folder.
+- Converts TXT into Markdown with UTF-8, UTF-16, and Windows-1251 encoding support, paragraph reconstruction, and conservative heading/list detection. No OCR is run on digital text.
 - Automatic recognition of Russian, English, Modern Greek, Ancient Greek, and Hebrew, including mixed-language pages.
 - Automatic dominant-script detection and page orientation correction.
 - Selects a compatible Tesseract 4+ executable and verifies language-model loading with a real OCR self-test before processing a PDF.
 - Language models are downloaded from the official Tesseract tessdata_best repository, checked by the installed Tesseract engine, and repaired automatically if a cached model is unreadable.
-- Opens the resulting TXT, Markdown, or DOCX file automatically when OCR finishes.
+- Opens the resulting Markdown, TXT, or DOCX file automatically when processing finishes.
 - Opens ChatGPT with a ready-made editorial prompt for an existing OCR result (the user attaches the local TXT, Markdown, or DOCX file in the browser).
-- Export to TXT, Markdown, and DOCX; Hebrew-dominant DOCX paragraphs are formatted right-to-left.
+- PDF OCR exports to TXT, Markdown, and DOCX; EPUB/TXT sources are converted to Markdown. Hebrew-dominant DOCX paragraphs are formatted right-to-left.
 - Optional preservation of every original PDF page as a 180 DPI image, keeping photos, diagrams, tables, charts, captions, and other visual elements.
 - Adjustable scan resolution (DPI), contrast enhancement, denoising, sharpening, and automatic deskewing.
 - Progress bar, activity log, and stop control, with per-page processing times, average page time, total run time, and a continuously updated estimated remaining time.
@@ -77,7 +80,7 @@ git push origin v1.0.0
 
 ## Notes
 
-- OCR quality depends on scan quality, page orientation, DPI, and installed Tesseract language data.
+- OCR quality depends on scan quality, page orientation, DPI, and installed Tesseract language data. EPUB/TXT conversion extracts existing digital text and does not perform OCR.
 - For ordinary book scans, start at 400 DPI. If pages are clean and text is large, 300 DPI may be sufficient.
 - Preprocessing improves contrast, reduces small specks, sharpens text, and estimates small page rotations. It can be disabled if it makes a particular scan worse.
 - Automatic script detection identifies the dominant script on each page. The OCR pass keeps all supported language models available so shorter Greek or Hebrew passages can still be recognized on pages dominated by Russian or English.
@@ -86,6 +89,7 @@ git push origin v1.0.0
 - OCR is processor-intensive and may noticeably slow other applications while running. The application processes pages sequentially rather than loading the entire PDF into memory at once.
 - There is no reliable universal time estimate before processing starts: speed depends on page count, scan resolution and quality, text density, preprocessing, language models, and computer performance. After the first page, the application estimates the remaining time from the measured average page-processing speed and updates it after each page. This estimate is approximate; the first page may take longer because of initialization and orientation detection.
 - The app does not reconstruct the original page layout as editable Word objects. When **Preserve original pages** is enabled (on by default), the complete visual appearance of each page is retained as a 180 DPI JPEG: in a dedicated appendix in DOCX, inline in Markdown, and in a companion `<filename>_assets` folder referenced by TXT. Keep that assets folder beside the TXT or Markdown file. Existing assets folders are never overwritten; a numbered folder name is used when needed. Page images are raster pictures, not editable charts or tables.
+- EPUB import uses EbookLib and BeautifulSoup, included in `requirements.txt`.
 - DOCX export uses `python-docx`, included in `requirements.txt`.
 
 ## License
