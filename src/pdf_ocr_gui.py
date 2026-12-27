@@ -148,7 +148,7 @@ class PDFOCRApp:
             quality,
             text=(
                 "DOCX: original page images are embedded in an appendix. "
-                "TXT/Markdown: an accompanying *_assets folder is created; keep it beside the result file. "
+                "TXT: an accompanying *_assets folder is created. Markdown: a book folder with book.md and images/. "
                 "Images are saved at 180 DPI, add some rendering time, and increase output size.\n"
                 "Time depends on PDF size, scan quality, DPI, and computer speed. "
                 "An approximate remaining time appears after the first page. "
@@ -306,10 +306,14 @@ class PDFOCRApp:
         self._log(f"Prepared {output_path.name} for ChatGPT review.")
         visual_notice = ""
         if output_path.suffix.lower() in {".txt", ".md"}:
-            assets_folders = [
-                path for path in output_path.parent.glob(output_path.stem + "_assets*")
-                if path.is_dir()
-            ]
+            assets_folders = (
+                [output_path.parent / "images"]
+                if (output_path.parent / "images").is_dir()
+                else [
+                    path for path in output_path.parent.glob(output_path.stem + "_assets*")
+                    if path.is_dir()
+                ]
+            )
             if assets_folders:
                 visual_notice = (
                     "\n\nThis TXT/Markdown file refers to original page images in a separate "
@@ -861,13 +865,30 @@ class PDFOCRApp:
             page_image_paths = None
             assets_folder_name = None
 
+            # Markdown exports are self-contained book packages:
+            # <book-name>/book.md and <book-name>/images/*.jpg.
+            if output_format == "md":
+                book_dir = output_path.with_suffix("")
+                base_dir = book_dir
+                suffix = 2
+                while book_dir.exists():
+                    book_dir = base_dir.with_name(f"{base_dir.name}_{suffix}")
+                    suffix += 1
+                book_dir.mkdir(parents=True, exist_ok=False)
+                output_path = book_dir / "book.md"
+                self.events.put(("log", f"Markdown book folder: {book_dir}"))
+
             if page_image_dir is not None:
                 page_image_paths = [
                     page_image_dir / f"page_{number:04d}.jpg"
                     for number in range(1, len(pages) + 1)
                 ]
                 if output_format in {"txt", "md"}:
-                    assets_dir = self._available_assets_directory(output_path)
+                    if output_format == "md":
+                        assets_dir = output_path.parent / "images"
+                        assets_dir.mkdir(parents=True, exist_ok=False)
+                    else:
+                        assets_dir = self._available_assets_directory(output_path)
                     created_assets_dir = assets_dir
                     shutil.move(str(page_image_dir), str(assets_dir))
                     page_image_dir = None
@@ -875,7 +896,7 @@ class PDFOCRApp:
                         assets_dir / f"page_{number:04d}.jpg"
                         for number in range(1, len(pages) + 1)
                     ]
-                    assets_folder_name = assets_dir.name
+                    assets_folder_name = "images" if output_format == "md" else assets_dir.name
                     self.events.put((
                         "log",
                         f"Original page images saved in: {assets_dir}"
@@ -894,7 +915,7 @@ class PDFOCRApp:
             total_elapsed = time.perf_counter() - run_started
             average_page = sum(page_durations) / len(page_durations) if page_durations else 0
             self.events.put((
-                "done", len(pages), total, self.output_path.get(),
+                "done", len(pages), total, str(output_path),
                 self.stop_event.is_set(), total_elapsed, average_page
             ))
         except Exception as exc:
