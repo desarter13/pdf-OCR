@@ -885,11 +885,9 @@ class PDFOCRApp:
                 self.stop_event.is_set(), total_elapsed, average_page
             ))
         except Exception as exc:
-            self.events.put(("error", str(exc)))
-        except Exception:
             if created_assets_dir is not None and created_assets_dir.exists():
                 shutil.rmtree(created_assets_dir, ignore_errors=True)
-            raise
+            self.events.put(("error", str(exc)))
         finally:
             if doc is not None:
                 doc.close()
