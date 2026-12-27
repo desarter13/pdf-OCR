@@ -199,9 +199,9 @@ def convert_txt_to_markdown(txt_path: str | Path) -> tuple[str, str, str]:
     path = Path(txt_path)
     raw = path.read_bytes()
     text = None
-    if raw.startswith((b"\\xff\\xfe\\x00\\x00", b"\\x00\\x00\\xfe\\xff")):
+    if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
         text = raw.decode("utf-32")
-    elif raw.startswith((b"\\xff\\xfe", b"\\xfe\\xff")):
+    if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
         text = raw.decode("utf-16")
     else:
         for encoding in ("utf-8-sig", "cp1251", "cp1252"):
