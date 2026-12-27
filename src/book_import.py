@@ -39,12 +39,20 @@ def convert_epub_to_markdown(epub_path: str | Path, images_dir: str | Path) -> t
         )
         archive_names = archive.namelist()
         if archive_name not in archive_names:
-            suffix_match = next(
-                (name for name in archive_names if name.endswith("/" + archive_name)),
-                None,
-            )
-            if suffix_match:
-                archive_name = suffix_match
+            relative_candidate = posixpath.normpath(parsed.path.lstrip("/"))
+            while relative_candidate.startswith("../"):
+                relative_candidate = relative_candidate[3:]
+            matches = [
+                name for name in archive_names
+                if name == relative_candidate or name.endswith("/" + relative_candidate)
+            ]
+            if not matches:
+                matches = [
+                    name for name in archive_names
+                    if posixpath.basename(name) == posixpath.basename(parsed.path)
+                ]
+            if len(matches) == 1:
+                archive_name = matches[0]
         if archive_name.startswith("../") or archive_name not in archive_names:
             return alt or ""
         if archive_name not in saved_images:
