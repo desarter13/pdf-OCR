@@ -9,6 +9,7 @@ from pathlib import Path
 import math
 import re
 import urllib.request
+from urllib.parse import quote
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -111,6 +112,7 @@ class PDFOCRApp:
         row.pack(fill="x")
         ttk.Entry(row, textvariable=self.output_path).pack(side="left", fill="x", expand=True)
         ttk.Button(row, text="Save as…", command=self._choose_output).pack(side="left", padx=(8, 0))
+        ttk.Button(row, text="Send to ChatGPT", command=self._send_to_chatgpt).pack(side="left", padx=(8, 0))
         options = ttk.Frame(output_frame)
         options.pack(fill="x", pady=(10, 0))
         ttk.Label(options, text="Format:").pack(side="left")
@@ -181,6 +183,105 @@ class PDFOCRApp:
         )
         if path:
             self.output_path.set(path)
+
+    def _send_to_chatgpt(self):
+        """Open ChatGPT with an editorial prompt for a selected OCR result."""
+        output_path = Path(self.output_path.get().strip()) if self.output_path.get().strip() else None
+
+        if output_path is None or not output_path.is_file():
+            selected = filedialog.askopenfilename(
+                title="Select an OCR result to review in ChatGPT",
+                filetypes=[
+                    ("OCR result files", "*.txt *.md *.docx"),
+                    ("Word documents", "*.docx"),
+                    ("Text and Markdown", "*.txt *.md"),
+                    ("All files", "*.*"),
+                ],
+            )
+            if not selected:
+                return
+            output_path = Path(selected)
+            self.output_path.set(str(output_path))
+
+        if output_path.suffix.lower() not in {".txt", ".md", ".docx"}:
+            messagebox.showwarning(
+                "Unsupported file",
+                "Choose an OCR result in TXT, Markdown, or DOCX format.",
+            )
+            return
+
+        prompt = (
+            "Я собираюсь прикрепить документ с результатом OCR книги. "
+            "Когда файл будет загружен, отредактируй весь документ, сохранив его содержание и авторский стиль.\n\n"
+            "Что нужно сделать:\n"
+            "1. Исправить только очевидные ошибки распознавания: перепутанные символы, "
+            "случайные пробелы, разрывы слов, лишние или пропущенные знаки. "
+            "Не угадывай сомнительные места и не заменяй авторские формулировки.\n"
+            "2. Восстановить читаемое форматирование: абзацы, списки, цитаты, "
+            "названия глав и подразделов. Создать логичную иерархию заголовков.\n"
+            "3. Составить содержание в начале документа на основании реально имеющихся "
+            "в тексте глав и заголовков. Не выдумывать разделы и номера страниц.\n"
+            "4. Удалить явный мусор OCR и случайные дубли, но не удалять повторения, "
+            "которые могут быть частью оригинального текста.\n"
+            "5. Сохранить все цитаты, сноски, ссылки, библиографию, номера стихов и страниц, "
+            "а также исходную последовательность материала.\n"
+            "6. Особенно бережно обращаться с греческим и древнегреческим текстом, "
+            "еврейским текстом, диакритикой, ударениями, транслитерацией и письмом справа налево. "
+            "Не переводить и не нормализовать оригинальные языковые формы.\n\n"
+            "Ограничения:\n"
+            "- Не пересказывать, не сокращать и не переписывать содержание своими словами.\n"
+            "- Не исправлять авторские идеи, богословские утверждения или фактические тезисы: "
+            "задача — редактура OCR и структуры, а не критика содержания.\n"
+            "- Если фрагмент нельзя уверенно восстановить, оставить его максимально близко к оригиналу "
+            "и отметить [неразборчиво] либо перечислить сомнительные места отдельно.\n"
+            "- Не пропускать страницы и разделы. Обработать документ целиком; если объём не позволяет "
+            "сделать это за один проход, прямо сообщить об этом и продолжить последовательно по частям.\n\n"
+            "Верни полный отредактированный документ отдельным файлом, предпочтительно DOCX "
+            "с заголовками и содержанием. В конце кратко перечисли места, где OCR остался неоднозначным. "
+            f"Имя исходного файла: {output_path.name}."
+        )
+
+        clipboard_ready = False
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(prompt)
+            self.root.update()
+            clipboard_ready = True
+        except tk.TclError as exc:
+            self._log(f"Could not copy the ChatGPT prompt to clipboard: {exc}")
+
+        chat_url = "https://chatgpt.com/?q=" + quote(prompt, safe="")
+        try:
+            opened = webbrowser.open(chat_url, new=2)
+        except Exception as exc:
+            messagebox.showerror("ChatGPT", f"Could not open the browser:\n{exc}")
+            return
+
+        if not opened:
+            messagebox.showwarning(
+                "ChatGPT",
+                "The browser could not be opened automatically. "
+                "Open https://chatgpt.com/ and paste the prompt from the clipboard."
+                if clipboard_ready
+                else "The browser could not be opened automatically.",
+            )
+            return
+
+        self._log(f"Prepared {output_path.name} for ChatGPT review.")
+        clipboard_note = (
+            "The prompt was also copied to the clipboard as a backup."
+            if clipboard_ready
+            else "The prompt could not be copied to the clipboard."
+        )
+        messagebox.showinfo(
+            "ChatGPT",
+            f"ChatGPT has been opened for the document:\n{output_path.name}\n\n"
+            "Attach this file in the browser using the + or paperclip button. "
+            "The file is not uploaded automatically.\n\n"
+            "The prompt should appear in the chat. If it does not, paste it with Ctrl+V. "
+            f"{clipboard_note}\n\n"
+            "If ChatGPT has already sent the prompt, attach the document in your next message.",
+        )
 
     def _update_output_extension(self):
         current = self.output_path.get()
