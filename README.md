@@ -35,6 +35,7 @@ The first time you start OCR, the application automatically downloads the requir
 - Selects a compatible Tesseract 4+ executable and verifies language-model loading with a real OCR self-test before processing a PDF.
 - Language models are downloaded from the official Tesseract tessdata_best repository, checked by the installed Tesseract engine, and repaired automatically if a cached model is unreadable.
 - Opens the resulting TXT, Markdown, or DOCX file automatically when OCR finishes.
+- Opens ChatGPT with a ready-made editorial prompt for an existing OCR result (the user attaches the local TXT, Markdown, or DOCX file in the browser).
 - Export to TXT, Markdown, and DOCX; Hebrew-dominant DOCX paragraphs are formatted right-to-left.
 - Adjustable scan resolution (DPI), contrast enhancement, denoising, sharpening, and automatic deskewing.
 - Progress bar, activity log, and stop control.
