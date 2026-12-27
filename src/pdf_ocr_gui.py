@@ -142,7 +142,7 @@ class PDFOCRApp:
         ).pack(anchor="w", pady=(6, 0))
         ttk.Checkbutton(
             quality,
-            text="Preserve original pages: photos, diagrams, tables, charts and other graphics",
+            text="Automatically preserve only pages with important visuals (photos, diagrams, tables, charts)",
             variable=self.keep_page_images
         ).pack(anchor="w", pady=(7, 0))
         ttk.Label(
@@ -777,6 +777,48 @@ class PDFOCRApp:
             paragraphs.append(" ".join(paragraph_lines))
         return "\n\n".join(paragraphs)
 
+    @staticmethod
+    def _page_needs_visual_content(image, data):
+        """Detect meaningful non-text marks on a scanned page."""
+        import numpy as np
+        gray = np.asarray(image.convert("L"))
+        height, width = gray.shape
+        if height < 10 or width < 10:
+            return False
+        text_mask = np.zeros((height, width), dtype=bool)
+        count = len(data.get("text", []))
+        for i in range(count):
+            if not str(data["text"][i]).strip():
+                continue
+            try:
+                confidence = float(data.get("conf", ["-1"] * count)[i])
+                x, y = int(data["left"][i]), int(data["top"][i])
+                w, h = int(data["width"][i]), int(data["height"][i])
+            except (TypeError, ValueError, KeyError, IndexError):
+                continue
+            if confidence < 0 or w <= 0 or h <= 0:
+                continue
+            px, py = max(5, int(w * 0.12)), max(5, int(h * 0.30))
+            text_mask[max(0, y-py):min(height, y+h+py),
+                      max(0, x-px):min(width, x+w+px)] = True
+        my, mx = int(height * 0.025), int(width * 0.025)
+        text_mask[:my, :] = True
+        text_mask[-my:, :] = True
+        text_mask[:, :mx] = True
+        text_mask[:, -mx:] = True
+        non_text_ink = (gray < 185) & ~text_mask
+        ink_ratio = float(non_text_ink.mean())
+        if ink_ratio < 0.004:
+            return False
+        occupied_cells = 0
+        for row in range(4):
+            for col in range(4):
+                y0, y1 = row * height // 4, (row + 1) * height // 4
+                x0, x1 = col * width // 4, (col + 1) * width // 4
+                if non_text_ink[y0:y1, x0:x1].mean() >= 0.008:
+                    occupied_cells += 1
+        return occupied_cells >= 2 or ink_ratio >= 0.012
+
     def _ocr_worker(self):
         doc = None
         page_image_dir = None
@@ -800,10 +842,8 @@ class PDFOCRApp:
             tessdata_dir = self._ensure_language_data(tess)
             if keep_page_images:
                 page_image_dir = Path(tempfile.mkdtemp(prefix="pdf_ocr_original_pages_"))
-                self.events.put((
-                    "log",
-                    "Preserving original page visuals at 180 DPI (photos, diagrams, tables and charts)…"
-                ))
+                self.events.put(("log", "Checking pages for meaningful non-text visuals; text-only pages will have no image."))
+            detected_visual_pages = []
             # Configure the exact folder containing the .traineddata files for every
             # Tesseract process launched by pytesseract.
             os.environ["TESSDATA_PREFIX"] = str(self._tessdata_directory(tessdata_dir))
@@ -816,19 +856,6 @@ class PDFOCRApp:
                 if self.stop_event.is_set():
                     break
                 page_started = time.perf_counter()
-                if page_image_dir is not None:
-                    visual_pixmap = page.get_pixmap(dpi=180, alpha=False)
-                    visual_image = Image.frombytes(
-                        "RGB",
-                        [visual_pixmap.width, visual_pixmap.height],
-                        visual_pixmap.samples,
-                    )
-                    visual_path = page_image_dir / f"page_{index + 1:04d}.jpg"
-                    visual_image.save(
-                        visual_path, format="JPEG", quality=92, optimize=True, progressive=True
-                    )
-                    del visual_image, visual_pixmap
-
                 pix = page.get_pixmap(dpi=dpi, alpha=False)
                 image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
                 if do_preprocess:
@@ -843,6 +870,14 @@ class PDFOCRApp:
                 )
                 text = self._data_to_paragraphs(data)
                 pages.append(text.strip())
+                has_visual = keep_page_images and self._page_needs_visual_content(image, data)
+                detected_visual_pages.append(has_visual)
+                if has_visual and page_image_dir is not None:
+                    visual_pixmap = page.get_pixmap(dpi=180, alpha=False)
+                    visual_image = Image.frombytes("RGB", [visual_pixmap.width, visual_pixmap.height], visual_pixmap.samples)
+                    visual_path = page_image_dir / f"page_{index + 1:04d}.jpg"
+                    visual_image.save(visual_path, format="JPEG", quality=92, optimize=True, progressive=True)
+                    del visual_image, visual_pixmap
                 page_elapsed = time.perf_counter() - page_started
                 page_durations.append(page_elapsed)
                 pages_done = index + 1
@@ -881,7 +916,7 @@ class PDFOCRApp:
 
             if page_image_dir is not None:
                 page_image_paths = [
-                    page_image_dir / f"page_{number:04d}.jpg"
+                    (page_image_dir / f"page_{number:04d}.jpg") if detected_visual_pages[number - 1] else None
                     for number in range(1, len(pages) + 1)
                 ]
                 if output_format in {"txt", "md"}:
@@ -894,14 +929,12 @@ class PDFOCRApp:
                     shutil.move(str(page_image_dir), str(assets_dir))
                     page_image_dir = None
                     page_image_paths = [
-                        assets_dir / f"page_{number:04d}.jpg"
+                        (assets_dir / f"page_{number:04d}.jpg") if detected_visual_pages[number - 1] else None
                         for number in range(1, len(pages) + 1)
                     ]
                     assets_folder_name = "images" if output_format == "md" else assets_dir.name
-                    self.events.put((
-                        "log",
-                        f"Original page images saved in: {assets_dir}"
-                    ))
+                    visual_count = sum(item is not None for item in page_image_paths)
+                    self.events.put(("log", f"Visual page images saved: {visual_count} of {len(pages)} pages in {assets_dir}"))
 
             self._save_result(
                 pages,
@@ -945,11 +978,12 @@ class PDFOCRApp:
                         if PDFOCRApp._contains_mostly_hebrew(paragraph_text):
                             PDFOCRApp._set_paragraph_rtl(paragraph)
 
-            if page_image_paths:
+            visual_items = [(number, item) for number, item in enumerate(page_image_paths, 1) if item is not None]
+            if visual_items:
                 document.add_page_break()
-                document.add_heading("Original page images", level=1)
-                for number, image_path in enumerate(page_image_paths, 1):
-                    if number > 1:
+                document.add_heading("Pages with original visual content", level=1)
+                for item_index, (number, image_path) in enumerate(visual_items):
+                    if item_index:
                         document.add_page_break()
                     document.add_heading(f"Original page {number}", level=2)
                     document.add_picture(str(image_path), width=Inches(6.1))
@@ -971,7 +1005,7 @@ class PDFOCRApp:
                 file.write(f"# {book_title}\n\n")
                 for number, text in enumerate(pages, 1):
                     file.write(f"## Page {number}\n\n")
-                    if number <= len(page_image_paths) and assets_folder_name:
+                    if number <= len(page_image_paths) and page_image_paths[number - 1] is not None and assets_folder_name:
                         image_ref = quote(
                             f"{assets_folder_name}/page_{number:04d}.jpg",
                             safe="/_-."
@@ -982,7 +1016,7 @@ class PDFOCRApp:
             with open(path, "w", encoding="utf-8") as file:
                 for number, text in enumerate(pages, 1):
                     file.write(f"--- Page {number} ---\n\n")
-                    if number <= len(page_image_paths) and assets_folder_name:
+                    if number <= len(page_image_paths) and page_image_paths[number - 1] is not None and assets_folder_name:
                         image_ref = f"{assets_folder_name}/page_{number:04d}.jpg"
                         file.write(f"[Original page image: {image_ref}]\n\n")
                     file.write(f"{text}\n\n")
