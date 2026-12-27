@@ -78,7 +78,7 @@ def find_tesseract():
 class PDFOCRApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("PDF OCR — PDF text recognition")
+        self.root.title("PDF OCR & Book Converter")
         self.root.geometry("800x720")
         self.root.minsize(680, 620)
         self.events = queue.Queue()
@@ -86,6 +86,7 @@ class PDFOCRApp:
         self.worker = None
         self.pdf_path = tk.StringVar()
         self.output_path = tk.StringVar()
+        self.current_task = "ocr"
         self.output_format = tk.StringVar(value="txt")
         self.dpi = tk.IntVar(value=400)
         self.preprocess = tk.BooleanVar(value=True)
@@ -99,16 +100,16 @@ class PDFOCRApp:
     def _build_ui(self):
         main = ttk.Frame(self.root, padding=16)
         main.pack(fill="both", expand=True)
-        ttk.Label(main, text="PDF OCR", font=("Segoe UI", 20, "bold")).pack(anchor="w")
-        ttk.Label(main, text="Recognize scanned PDF documents and export editable text.",
+        ttk.Label(main, text="PDF OCR & Book Converter", font=("Segoe UI", 20, "bold")).pack(anchor="w")
+        ttk.Label(main, text="Recognize scanned PDFs or convert EPUB and TXT books into Markdown.",
                   foreground="#666").pack(anchor="w", pady=(0, 14))
 
-        file_frame = ttk.LabelFrame(main, text="1. Select PDF", padding=10)
+        file_frame = ttk.LabelFrame(main, text="1. Select source book (PDF / EPUB / TXT)", padding=10)
         file_frame.pack(fill="x", pady=5)
         row = ttk.Frame(file_frame)
         row.pack(fill="x")
         ttk.Entry(row, textvariable=self.pdf_path).pack(side="left", fill="x", expand=True)
-        ttk.Button(row, text="Browse…", command=self._choose_pdf).pack(side="left", padx=(8, 0))
+        ttk.Button(row, text="Browse…", command=self._choose_source).pack(side="left", padx=(8, 0))
 
         output_frame = ttk.LabelFrame(main, text="2. Output", padding=10)
         output_frame.pack(fill="x", pady=5)
@@ -203,10 +204,21 @@ class PDFOCRApp:
         self.log.see("end")
         self.log.configure(state="disabled")
 
-    def _choose_pdf(self):
-        path = filedialog.askopenfilename(filetypes=[("PDF files", "*.pdf")])
+    def _choose_source(self):
+        path = filedialog.askopenfilename(
+            filetypes=[
+                ("Supported books", "*.pdf *.epub *.txt"),
+                ("PDF documents", "*.pdf"),
+                ("EPUB books", "*.epub"),
+                ("Text files", "*.txt"),
+                ("All files", "*.*"),
+            ]
+        )
         if path:
             self.pdf_path.set(path)
+            suffix = Path(path).suffix.lower()
+            if suffix in {".epub", ".txt"}:
+                self.output_format.set("md")
             stem = str(Path(path).with_suffix(""))
             self.output_path.set(stem + "." + self.output_format.get())
 
@@ -604,7 +616,8 @@ class PDFOCRApp:
         missing = []
         for module, package in (("fitz", "PyMuPDF"), ("pytesseract", "pytesseract"),
                                 ("PIL", "Pillow"), ("docx", "python-docx"),
-                                ("numpy", "NumPy")):
+                                ("numpy", "NumPy"), ("ebooklib", "EbookLib"),
+                                ("bs4", "BeautifulSoup4")):
             try:
                 __import__(module)
             except ImportError:
@@ -618,13 +631,16 @@ class PDFOCRApp:
             version = _tesseract_version(tess)
             self._log(f"Tesseract 4+ found: {tess} (version {version})")
         else:
-            self._log("Tesseract 4+ not found. Install or update Tesseract.")
+            self._log("Tesseract 4+ not found. PDF OCR will be unavailable; EPUB/TXT conversion does not need it.")
         if tess and pytesseract:
             pytesseract.pytesseract.tesseract_cmd = tess
-        return not missing and bool(tess)
+        source_suffix = Path(self.pdf_path.get()).suffix.lower() if self.pdf_path.get() else ".pdf"
+        needs_tesseract = source_suffix == ".pdf"
+        return not missing and (bool(tess) or not needs_tesseract)
 
     def _install_dependencies(self):
-        packages = ["pymupdf", "pytesseract", "pillow", "python-docx", "numpy"]
+        packages = ["pymupdf", "pytesseract", "pillow", "python-docx", "numpy",
+                    "ebooklib", "beautifulsoup4"]
         self._log("Installing: " + " ".join(packages))
         self.status.set("Installing Python libraries…")
         self.start_btn.config(state="disabled")
@@ -655,16 +671,28 @@ class PDFOCRApp:
             webbrowser.open(TESSERACT_DOWNLOAD)
 
     def _start(self):
-        if not self.pdf_path.get() or not os.path.isfile(self.pdf_path.get()):
-            messagebox.showwarning("Select PDF", "Please select an existing PDF file.")
+        source = self.pdf_path.get().strip()
+        if not source or not os.path.isfile(source):
+            messagebox.showwarning("Select a book", "Please select an existing PDF, EPUB, or TXT file.")
             return
+        suffix = Path(source).suffix.lower()
+        if suffix not in {".pdf", ".epub", ".txt"}:
+            messagebox.showwarning("Unsupported file", "Supported formats are PDF, EPUB, and TXT.")
+            return
+        is_digital_book = suffix in {".epub", ".txt"}
+        if is_digital_book:
+            self.output_format.set("md")
+            if not self.output_path.get() or Path(self.output_path.get()).suffix.lower() != ".md":
+                self.output_path.set(str(Path(source).with_suffix(".md")))
         if not self.output_path.get():
             self._choose_output()
             if not self.output_path.get():
                 return
         if not self._check_dependencies():
-            messagebox.showerror("Setup required",
-                                 "Install the Python libraries and Tesseract, then check components again.")
+            messagebox.showerror(
+                "Setup required",
+                "Install the Python libraries first. Tesseract is required only for PDF OCR.",
+            )
             return
         if self.output_format.get() == "docx":
             try:
@@ -672,12 +700,14 @@ class PDFOCRApp:
             except ImportError:
                 messagebox.showerror("Missing library", "Click Install Python libraries first.")
                 return
+        self.current_task = "conversion" if is_digital_book else "ocr"
         self.stop_event.clear()
         self.start_btn.config(state="disabled")
         self.stop_btn.config(state="normal")
         self.progress["value"] = 0
-        self.status.set("Starting OCR…")
-        self.worker = threading.Thread(target=self._ocr_worker, daemon=True)
+        self.status.set("Converting book to Markdown…" if is_digital_book else "Starting OCR…")
+        target = self._convert_book_worker if is_digital_book else self._ocr_worker
+        self.worker = threading.Thread(target=target, daemon=True)
         self.worker.start()
 
     def _stop(self):
