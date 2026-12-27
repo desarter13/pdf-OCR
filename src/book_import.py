@@ -108,20 +108,19 @@ def convert_epub_to_markdown(epub_path: str | Path, images_dir: str | Path) -> t
             start = int(node.get("start", 1) or 1) if ordered else 1
             for index, li in enumerate(node.find_all("li", recursive=False), start):
                 prefix = f"{index}. " if ordered else "- "
-                parts = []
+                text_parts = []
+                nested_parts = []
                 for child in li.children:
                     if isinstance(child, Tag) and child.name in {"ul", "ol"}:
-                        nested = blocks(child, content_href, depth + 1)
-                        parts.extend(nested)
+                        nested_parts.extend(blocks(child, content_href, depth + 1))
                     else:
-                        value = "".join(inline(child, content_href) if isinstance(child, Tag) else str(child) for child in [child]).strip()
+                        value = inline(child, content_href).strip()
                         if value:
-                            parts.append(value)
-                if parts:
-                    first = parts[0].replace("\n", " ").strip()
+                            text_parts.append(value)
+                if text_parts:
+                    first = re.sub(r"\s+", " ", " ".join(text_parts)).strip()
                     result.append("  " * depth + prefix + first)
-                    for extra in parts[1:]:
-                        result.extend("  " * (depth + 1) + line for line in extra.splitlines())
+                result.extend(nested_parts)
             return ["\n".join(result)] if result else []
         if name == "pre":
             code = node.get_text("\n").strip("\n")
