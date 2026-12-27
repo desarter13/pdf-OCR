@@ -704,7 +704,7 @@ class PDFOCRApp:
         self.current_task = "conversion" if is_digital_book else "ocr"
         self.stop_event.clear()
         self.start_btn.config(state="disabled")
-        self.stop_btn.config(state="normal")
+        self.stop_btn.config(state="disabled" if is_digital_book else "normal")
         self.progress["value"] = 0
         self.status.set("Converting book to Markdown…" if is_digital_book else "Starting OCR…")
         target = self._convert_book_worker if is_digital_book else self._ocr_worker
@@ -1179,7 +1179,7 @@ class PDFOCRApp:
                     self.start_btn.config(state="normal")
                     self.stop_btn.config(state="disabled")
                     self.status.set("Processing failed")
-                    messagebox.showerror("OCR error", str(event[1]))
+                    messagebox.showerror("Processing error", str(event[1]))
                 elif kind == "install_done":
                     self.start_btn.config(state="normal")
                     self._check_dependencies()
