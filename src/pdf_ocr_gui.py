@@ -849,6 +849,57 @@ class PDFOCRApp:
                     occupied_cells += 1
         return occupied_cells >= 2 or ink_ratio >= 0.012
 
+    def _convert_book_worker(self):
+        """Convert a digital EPUB/TXT book directly; no OCR engine is needed."""
+        started = time.perf_counter()
+        try:
+            from book_import import convert_epub_to_markdown, convert_txt_to_markdown
+
+            source = Path(self.pdf_path.get())
+            output_path = Path(self.output_path.get())
+            book_dir_base = output_path.with_suffix("")
+            book_dir = book_dir_base
+            suffix = 2
+            while book_dir.exists():
+                book_dir = book_dir_base.with_name(f"{book_dir_base.name}_{suffix}")
+                suffix += 1
+            book_dir.mkdir(parents=True, exist_ok=False)
+
+            images_dir = book_dir / "images"
+            if source.suffix.lower() == ".epub":
+                self.events.put(("log", "Reading EPUB structure and extracting chapter text…"))
+                title, author, body = convert_epub_to_markdown(source, images_dir)
+                source_type = "EPUB"
+            else:
+                self.events.put(("log", "Reading TXT file and formatting paragraphs as Markdown…"))
+                title, author, body = convert_txt_to_markdown(source)
+                source_type = "TXT"
+
+            if not body.strip():
+                raise RuntimeError("The source file contains no readable text.")
+
+            book_id = re.sub(r"[^\\w-]+", "-", book_dir.name.lower(), flags=re.UNICODE).strip("-") or "book"
+            markdown_path = book_dir / "book.md"
+            with open(markdown_path, "w", encoding="utf-8", newline="\\n") as file:
+                file.write("---\\n")
+                file.write(f"id: {json.dumps(book_id, ensure_ascii=False)}\\n")
+                file.write(f"title: {json.dumps(title, ensure_ascii=False)}\\n")
+                file.write(f"author: {json.dumps(author, ensure_ascii=False)}\\n")
+                file.write('category: "Книга"\\n')
+                file.write("language: ru\\n")
+                file.write("published: true\\n")
+                file.write("---\\n\\n")
+                file.write(f"# {title}\\n\\n")
+                file.write(body.rstrip() + "\\n")
+
+            elapsed = time.perf_counter() - started
+            image_count = len(list(images_dir.iterdir())) if images_dir.is_dir() else 0
+            self.events.put(("log", f"{source_type} converted to Markdown."))
+            self.events.put(("log", f"Images extracted: {image_count}."))
+            self.events.put(("converted", str(markdown_path), elapsed, image_count))
+        except Exception as exc:
+            self.events.put(("error", str(exc)))
+
     def _ocr_worker(self):
         doc = None
         page_image_dir = None
@@ -1096,6 +1147,29 @@ class PDFOCRApp:
                         "Finished",
                         f"Saved {count} of {total} page(s) to:\n{path}\n\n"
                         f"Total time: {self._format_duration(elapsed)}."
+                    )
+                elif kind == "converted":
+                    _, path, elapsed, image_count = event
+                    self.start_btn.config(state="normal")
+                    self.stop_btn.config(state="disabled")
+                    self.progress["maximum"] = 1
+                    self.progress["value"] = 1
+                    self.status.set(f"Markdown book saved: {path}")
+                    self._log(f"Conversion completed in {self._format_duration(elapsed)}.")
+                    self._log(f"Extracted images: {image_count}.")
+                    try:
+                        os.startfile(os.path.normpath(path))
+                        self._log("Opened the Markdown book in the default application.")
+                    except OSError as exc:
+                        messagebox.showwarning(
+                            "File saved",
+                            f"The Markdown book was saved, but Windows could not open it automatically:\\n{exc}"
+                        )
+                    messagebox.showinfo(
+                        "Conversion finished",
+                        f"Markdown book saved to:\\n{path}\\n\\n"
+                        f"Time: {self._format_duration(elapsed)}.\\n"
+                        f"Images extracted: {image_count}."
                     )
                 elif kind == "error":
                     self.start_btn.config(state="normal")
