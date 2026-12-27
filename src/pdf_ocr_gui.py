@@ -878,19 +878,19 @@ class PDFOCRApp:
             if not body.strip():
                 raise RuntimeError("The source file contains no readable text.")
 
-            book_id = re.sub(r"[^\\w-]+", "-", book_dir.name.lower(), flags=re.UNICODE).strip("-") or "book"
+            book_id = re.sub(r"[^\w-]+", "-", book_dir.name.lower(), flags=re.UNICODE).strip("-") or "book"
             markdown_path = book_dir / "book.md"
-            with open(markdown_path, "w", encoding="utf-8", newline="\\n") as file:
-                file.write("---\\n")
-                file.write(f"id: {json.dumps(book_id, ensure_ascii=False)}\\n")
-                file.write(f"title: {json.dumps(title, ensure_ascii=False)}\\n")
-                file.write(f"author: {json.dumps(author, ensure_ascii=False)}\\n")
-                file.write('category: "Книга"\\n')
-                file.write("language: ru\\n")
-                file.write("published: true\\n")
-                file.write("---\\n\\n")
-                file.write(f"# {title}\\n\\n")
-                file.write(body.rstrip() + "\\n")
+            with open(markdown_path, "w", encoding="utf-8", newline="\n") as file:
+                file.write("---\n")
+                file.write(f"id: {json.dumps(book_id, ensure_ascii=False)}\n")
+                file.write(f"title: {json.dumps(title, ensure_ascii=False)}\n")
+                file.write(f"author: {json.dumps(author, ensure_ascii=False)}\n")
+                file.write('category: "Книга"\n')
+                file.write("language: ru\n")
+                file.write("published: true\n")
+                file.write("---\n\n")
+                file.write(f"# {title}\n\n")
+                file.write(body.rstrip() + "\n")
 
             elapsed = time.perf_counter() - started
             image_count = len(list(images_dir.iterdir())) if images_dir.is_dir() else 0
