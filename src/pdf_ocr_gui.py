@@ -852,6 +852,7 @@ class PDFOCRApp:
     def _convert_book_worker(self):
         """Convert a digital EPUB/TXT book directly; no OCR engine is needed."""
         started = time.perf_counter()
+        book_dir = None
         try:
             from book_import import convert_epub_to_markdown, convert_txt_to_markdown
 
@@ -898,6 +899,8 @@ class PDFOCRApp:
             self.events.put(("log", f"Images extracted: {image_count}."))
             self.events.put(("converted", str(markdown_path), elapsed, image_count))
         except Exception as exc:
+            if book_dir is not None and book_dir.exists():
+                shutil.rmtree(book_dir, ignore_errors=True)
             self.events.put(("error", str(exc)))
 
     def _ocr_worker(self):
@@ -1163,18 +1166,18 @@ class PDFOCRApp:
                     except OSError as exc:
                         messagebox.showwarning(
                             "File saved",
-                            f"The Markdown book was saved, but Windows could not open it automatically:\\n{exc}"
+                            f"The Markdown book was saved, but Windows could not open it automatically:\n{exc}"
                         )
                     messagebox.showinfo(
                         "Conversion finished",
-                        f"Markdown book saved to:\\n{path}\\n\\n"
-                        f"Time: {self._format_duration(elapsed)}.\\n"
+                        f"Markdown book saved to:\n{path}\n\n"
+                        f"Time: {self._format_duration(elapsed)}.\n"
                         f"Images extracted: {image_count}."
                     )
                 elif kind == "error":
                     self.start_btn.config(state="normal")
                     self.stop_btn.config(state="disabled")
-                    self.status.set("OCR failed")
+                    self.status.set("Processing failed")
                     messagebox.showerror("OCR error", str(event[1]))
                 elif kind == "install_done":
                     self.start_btn.config(state="normal")
