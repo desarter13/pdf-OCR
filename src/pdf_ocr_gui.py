@@ -149,7 +149,7 @@ class PDFOCRApp:
             text=(
                 "DOCX: original page images are embedded in an appendix. "
                 "TXT/Markdown: an accompanying *_assets folder is created; keep it beside the result file. "
-                "Images are saved at 180 DPI and increase output size.\n"
+                "Images are saved at 180 DPI, add some rendering time, and increase output size.\n"
                 "Time depends on PDF size, scan quality, DPI, and computer speed. "
                 "An approximate remaining time appears after the first page. "
                 "OCR uses the processor heavily and may slow other applications; "
@@ -304,6 +304,19 @@ class PDFOCRApp:
             return
 
         self._log(f"Prepared {output_path.name} for ChatGPT review.")
+        visual_notice = ""
+        if output_path.suffix.lower() in {".txt", ".md"}:
+            assets_folders = [
+                path for path in output_path.parent.glob(output_path.stem + "_assets*")
+                if path.is_dir()
+            ]
+            if assets_folders:
+                visual_notice = (
+                    "\n\nThis TXT/Markdown file refers to original page images in a separate "
+                    "assets folder. Attaching this text file alone will not include those images. "
+                    "To send the text and visuals together, export as DOCX and attach that file; "
+                    "the page images are embedded in the DOCX appendix."
+                )
         clipboard_note = (
             "The prompt was also copied to the clipboard as a backup."
             if clipboard_ready
@@ -315,7 +328,7 @@ class PDFOCRApp:
             "Attach this file in the browser using the + or paperclip button. "
             "The file is not uploaded automatically.\n\n"
             "The prompt should appear in the chat. If it does not, paste it with Ctrl+V. "
-            f"{clipboard_note}\n\n"
+            f"{clipboard_note}{visual_notice}\n\n"
             "If ChatGPT has already sent the prompt, attach the document in your next message.",
         )
 
@@ -855,9 +868,9 @@ class PDFOCRApp:
                 ]
                 if output_format in {"txt", "md"}:
                     assets_dir = self._available_assets_directory(output_path)
+                    created_assets_dir = assets_dir
                     shutil.move(str(page_image_dir), str(assets_dir))
                     page_image_dir = None
-                    created_assets_dir = assets_dir
                     page_image_paths = [
                         assets_dir / f"page_{number:04d}.jpg"
                         for number in range(1, len(pages) + 1)
