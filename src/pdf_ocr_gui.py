@@ -914,7 +914,7 @@ class PDFOCRApp:
                 output_path = book_dir / "book.md"
                 self.events.put(("log", f"Markdown book folder: {book_dir}"))
 
-            if page_image_dir is not None:
+            if page_image_dir is not None and any(detected_visual_pages):
                 page_image_paths = [
                     (page_image_dir / f"page_{number:04d}.jpg") if detected_visual_pages[number - 1] else None
                     for number in range(1, len(pages) + 1)
@@ -935,6 +935,11 @@ class PDFOCRApp:
                     assets_folder_name = "images" if output_format == "md" else assets_dir.name
                     visual_count = sum(item is not None for item in page_image_paths)
                     self.events.put(("log", f"Visual page images saved: {visual_count} of {len(pages)} pages in {assets_dir}"))
+            elif page_image_dir is not None:
+                shutil.rmtree(page_image_dir, ignore_errors=True)
+                page_image_dir = None
+                page_image_paths = []
+                self.events.put(("log", "No significant non-text visuals detected; no page images were included."))
 
             self._save_result(
                 pages,
